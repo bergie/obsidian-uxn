@@ -18,11 +18,8 @@ TESTS := $(wildcard test/test-*.mjs)
 
 all: $(PLUG)/main.js
 
-$(PLUG)/main.js: $(UI) vendor/volvelle-web node_modules/.install-stamp
-	$(BIN)/esbuild $(PLUG)/src/main.js --bundle --outfile=$@ \
-		--format=cjs --platform=browser --charset=utf8 \
-		--external:obsidian --external:electron \
-		--external:node:fs --external:node:path --external:node:os
+$(PLUG)/main.js: $(UI) vendor/volvelle-web scripts/build.mjs node_modules/.install-stamp
+	$(NODE) scripts/build.mjs
 
 node_modules/.install-stamp: package.json
 	npm install --no-audit --no-fund

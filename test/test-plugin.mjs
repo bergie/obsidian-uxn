@@ -518,9 +518,6 @@ async function makeLoadedPlugin() {
 	const app = { vault, workspace };
 	const plugin = new bundle.default(app, { id: "uxn" });
 	await plugin.onload();
-	// Script loading is browser glue; fake it as already settled AFTER
-	// onload, which initializes the field.
-	plugin.scriptsReady = Promise.resolve();
 	const calculator = /** @type {MockTFile} */ (
 		vault.getAbstractFileByPath("apps/calculator/calculator.rom")
 	);
@@ -659,6 +656,12 @@ await test("leaf: boots the vendored runner over the working-root snapshot", asy
 	assert.equal(view.getDisplayText(), "Uxn: Calculator");
 	const runner = view.runner;
 	assert.ok(runner instanceof FakeRunner);
+	assert.equal(runner.className, "uxn-runner");
+	assert.equal(
+		typeof globalThis.Uxn,
+		"function",
+		"uxn5 constructors pinned on globalThis",
+	);
 	assert.equal(runner.runs.length, 1);
 	const run = runner.runs[0];
 	// the ROM sees the working root directly (utility.md §7.6), and the
@@ -738,7 +741,9 @@ await test("leaf: a runtime boot failure renders the honest state", async () => 
 	const { plugin, leaf, calculator } = await makeLoadedPlugin();
 	const view = /** @type {any} */ (plugin.pluginViewFactory(leaf));
 	view.file = calculator;
-	plugin.scriptsReady = Promise.reject(new Error("script load failed"));
+	view.plugin.readRomFile = async () => {
+		throw new Error("rom read failed");
+	};
 	await view.onOpen();
 	await view.bootPromise;
 	const text = view.contentEl.children
