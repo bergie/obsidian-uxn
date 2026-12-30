@@ -523,6 +523,5 @@ export class RomLeafView extends FileView {
  *
  * @typedef {Object} UxnPluginApi
  * @property {(file: TFile) => Promise<Uint8Array | null>} readRomFile
- * @property {() => Promise<void>} ensureRuntimeScripts
  * @property {import('./backend.js').WorkingRootBackend} backend
  */

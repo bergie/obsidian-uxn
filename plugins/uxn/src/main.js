@@ -39,8 +39,6 @@ export default class UxnPlugin extends Plugin {
 		/** @type {UxnPluginSettings} */
 		this.settings = Object.assign({ workingRoot: "" }, await this.loadData());
 		this.backend = createBackend(this.app, this.settings);
-		/** @type {Promise<void> | null} */
-		this.scriptsReady = null;
 
 		this.registerView(VIEW_TYPE_UXN_ROM, (leaf) => new RomLeafView(leaf, this));
 		// The extension registration makes the ROM leaf view the opener for
@@ -99,35 +97,6 @@ export default class UxnPlugin extends Plugin {
 			return new Uint8Array(await this.app.vault.readBinary(file));
 		} catch {
 			return null;
-		}
-	}
-
-	/**
-	 * Load the vendored uxn5 scripts once per session.
-	 *
-	 * @returns {Promise<void>}
-	 */
-	ensureRuntimeScripts() {
-		if (!this.scriptsReady) {
-			this.scriptsReady = this.loadRuntimeScripts();
-		}
-		return this.scriptsReady;
-	}
-
-	/**
-	 * @returns {Promise<void>}
-	 */
-	async loadRuntimeScripts() {
-		const adapter = this.app.vault.adapter;
-		for (const file of VENDOR_SCRIPTS) {
-			await new Promise((resolve, reject) => {
-				const script = document.createElement("script");
-				script.src = adapter.getResourcePath(`${this.pluginDir()}/${file}`);
-				script.onload = () => resolve();
-				script.onerror = () =>
-					reject(new Error(`Volvelle runtime script failed: ${file}`));
-				document.head.appendChild(script);
-			});
 		}
 	}
 
