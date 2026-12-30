@@ -18,7 +18,10 @@ import {
  */
 
 /**
- * Enumerate the vendored ROMs of a plugin directory.
+ * Enumerate the vendored ROMs of a plugin directory through the
+ * `roms/index.json` manifest. The manifest is the enumeration source of
+ * truth: adapter listings under the .obsidian config tree are unreliable,
+ * while direct reads of plugin files work on every platform.
  *
  * @param {import('obsidian').DataAdapter} adapter
  * @param {string} pluginDir - Vault-relative plugin directory.
@@ -27,17 +30,26 @@ import {
 export async function listRoms(adapter, pluginDir) {
 	/** @type {VendoredRom[]} */
 	const roms = [];
-	let listing;
+	let indexText;
 	try {
-		listing = await adapter.list(`${pluginDir}/roms`);
+		indexText = await adapter.read(`${pluginDir}/roms/index.json`);
 	} catch {
 		return roms;
 	}
-	for (const folder of listing.folders ?? []) {
-		const id = folder.split("/").pop() ?? "";
-		if (!id) continue;
+	/** @type {{ roms?: ({ id?: unknown } | string)[] }} */
+	let index;
+	try {
+		index = JSON.parse(indexText);
+	} catch {
+		return roms;
+	}
+	for (const entry of index.roms ?? []) {
+		const id = typeof entry === "string" ? entry : entry?.id;
+		if (typeof id !== "string" || id === "") continue;
 		try {
-			const buffer = await adapter.readBinary(`${folder}/${id}.rom`);
+			const buffer = await adapter.readBinary(
+				`${pluginDir}/roms/${id}/${id}.rom`,
+			);
 			const bytes = new Uint8Array(buffer);
 			if (bytes.length === 0) continue;
 			const meta = parseMetadata(bytes);

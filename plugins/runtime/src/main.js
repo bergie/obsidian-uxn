@@ -8,11 +8,11 @@
  */
 
 import {
+	FuzzySuggestModal,
 	Notice,
 	Plugin,
 	PluginSettingTab,
 	Setting,
-	SuggestModal,
 } from "obsidian";
 import { createBackend } from "./backend.js";
 import { listRoms, romPath } from "./roms.js";
@@ -181,7 +181,7 @@ export default class VolvelleRuntimePlugin extends Plugin {
 /**
  * ROM picker.
  */
-class RomSuggestModal extends SuggestModal {
+class RomSuggestModal extends FuzzySuggestModal {
 	/**
 	 * @param {import('obsidian').App} app
 	 * @param {{ id: string, name: string }[]} roms

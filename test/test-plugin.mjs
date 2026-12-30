@@ -166,6 +166,15 @@ class MockAdapter {
 	/**
 	 * @param {string} p
 	 */
+	async read(p) {
+		const bytes = this.files.get(p);
+		if (!bytes) throw new Error(`missing ${p}`);
+		return new TextDecoder().decode(bytes);
+	}
+
+	/**
+	 * @param {string} p
+	 */
 	async readBinary(p) {
 		const bytes = this.files.get(p);
 		if (!bytes) throw new Error(`missing ${p}`);
@@ -289,7 +298,10 @@ class Plugin {
 	async saveData() {}
 }
 
-class SuggestModal {
+class FuzzySuggestModal {
+	constructor(app) {
+		this.app = app;
+	}
 	open() {}
 }
 
@@ -310,7 +322,7 @@ const obsidianMock = {
 	Plugin,
 	ItemView,
 	Notice,
-	SuggestModal,
+	FuzzySuggestModal,
 	PluginSettingTab,
 	Setting,
 };

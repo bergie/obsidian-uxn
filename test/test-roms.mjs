@@ -32,6 +32,12 @@ test("calculator.rom parses as Calculator with an app icon", () => {
 	assert.ok(meta.fields[131], "icon tag 0x83 present");
 });
 
+test("roms/index.json matches the vendored directories", () => {
+	const index = JSON.parse(readFileSync("roms/index.json", "utf8"));
+	const ids = index.roms.map((entry) => entry.id).sort();
+	assert.deepEqual(ids, ["calculator", "status"]);
+});
+
 test("status.rom parses as Volvelle Status", () => {
 	const bytes = new Uint8Array(readFileSync("roms/status/status.rom"));
 	assert.ok(bytes.length > 0);
