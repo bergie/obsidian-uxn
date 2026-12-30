@@ -156,6 +156,17 @@ class VaultBackend {
 			// already gone
 		}
 	}
+
+	/**
+	 * The vault-relative path for a working-root path; vault mode always
+	 * resolves inside the vault.
+	 *
+	 * @param {string} p
+	 * @returns {string | null}
+	 */
+	vaultPath(p) {
+		return this.resolve(p);
+	}
 }
 
 /**
@@ -242,6 +253,17 @@ class NodeBackend {
 				// already gone
 			});
 	}
+
+	/**
+	 * Gateway-mode working roots live outside the vault, so plumb targets
+	 * cannot resolve to vault files.
+	 *
+	 * @param {string} _p
+	 * @returns {string | null}
+	 */
+	vaultPath(_p) {
+		return null;
+	}
 }
 
 /**
@@ -283,6 +305,8 @@ class SnapshotFs extends VolvelleFs {
 		this.backend = backend;
 		/** @type {Map<string, boolean>} path -> still present? */
 		this.dirty = new Map();
+		/** @type {((path: string) => void) | null} write hook (host bridges) */
+		this.onWrite = null;
 	}
 
 	/**
@@ -296,6 +320,7 @@ class SnapshotFs extends VolvelleFs {
 		if (ok) {
 			const key = normalizePath(path)?.join("/") ?? "";
 			this.dirty.set(key, true);
+			if (this.onWrite) this.onWrite(key);
 		}
 		return ok;
 	}

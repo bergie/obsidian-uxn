@@ -19,6 +19,7 @@ import {
 } from "../../../vendor/volvelle-web/js/rom-meta.js";
 import "../../../vendor/volvelle-web/js/components/volvelle-runner.js";
 import { loadSnapshot, SnapshotFs } from "./backend.js";
+import { parsePlumbMessage } from "./plumb.js";
 
 export const VIEW_TYPE_UXN_ROM = "uxn-rom-view";
 
@@ -46,6 +47,10 @@ export class RomLeafView extends FileView {
 		this.flushTimer = undefined;
 		/** @type {(() => void)[]} */
 		this.keyDetachers = [];
+		/** @type {string | null} */
+		this.lastSnarf = null;
+		/** @type {boolean} */
+		this.closed = false;
 	}
 
 	getViewType() {
@@ -119,23 +124,18 @@ export class RomLeafView extends FileView {
 		this.contentEl.appendChild(loading);
 		this.resolveRomPath();
 		// Extension opens, embeds, session restores, and openFile attach
-		// the file at different times, sometimes after onOpen. Watch
-		// briefly for the attachment; "Loading ROM…" stays visible while
-		// the scripts and the working-root snapshot load.
-		for (let i = 0; i < 40; i++) {
+		// the file at different times, sometimes long after onOpen. There
+		// is no expiry: "Loading ROM…" stays until a file attaches or the
+		// view closes, so a slow attach never flashes an absence note.
+		while (!this.closed) {
 			this.resolveRomPath();
 			if (this.file) {
+				if (this.closed) return;
 				await this.bootSafe();
 				return;
 			}
 			await new Promise((resolve) => window.setTimeout(resolve, 25));
 		}
-		// Nothing attached within the settle window: honest absence.
-		loading.textContent = `No ROM attached.${this.romPath ? ` (${this.romPath})` : ""}`;
-		loading.className = "uxn-rom-empty";
-		console.debug(
-			`[uxn] no ROM attached: file=${String(this.file)} romPath=${String(this.romPath)}`,
-		);
 	}
 
 	/**
@@ -160,13 +160,21 @@ export class RomLeafView extends FileView {
 	async boot() {
 		const file = this.file;
 		if (!(file instanceof TFile) || file.extension !== "rom") {
-			new Notice("The attached file is not a Volvelle ROM");
+			new Notice("The attached file is not a Uxn ROM");
 			return;
 		}
 		if (this.bootedFor === file.path && this.runner?.isConnected) {
 			return; // already running this ROM (setState + onLoadFile ordering)
 		}
 		this.bootedFor = file.path;
+		// Replace any stale view content (a late attach lands on the
+		// "Loading ROM…" placeholder of a previous state) immediately, so
+		// the loading state covers the script and snapshot load.
+		this.contentEl.empty();
+		const loading = document.createElement("p");
+		loading.textContent = "Loading ROM…";
+		loading.className = "uxn-rom-loading";
+		this.contentEl.appendChild(loading);
 		console.debug(`[uxn] boot: ${file.path}`);
 		const bytes = await this.plugin.readRomFile(file);
 		if (!bytes || bytes.length === 0) {
@@ -181,6 +189,15 @@ export class RomLeafView extends FileView {
 			this.fs = new SnapshotFs(this.plugin.backend);
 			await loadSnapshot(this.fs, this.plugin.backend);
 		}
+		// Host bridges ride the snapshot write hook: sys/plumb dispatch
+		// (launcher.md §2.8), the .snarf clipboard bridge (app.md §4.3),
+		// and the .theme generation from Obsidian preferences (app.md
+		// §5.2). The runner only writes .theme when it is missing, so a
+		// theme generated here wins over the matchMedia fallback.
+		if (!this.fs.read(".theme")) {
+			this.fs.write(".theme", this.themeForConfig());
+		}
+		this.fs.onWrite = (path) => this.onSnapshotWrite(path);
 
 		if (this.runner?.isConnected) {
 			this.runner.stop();
@@ -225,6 +242,145 @@ export class RomLeafView extends FileView {
 			}
 			this.flushTimer = id;
 		}
+	}
+
+	/**
+	 * Host bridges for snapshot writes. The ROM's own File-device write
+	 * lands here synchronously; the bridges defer to the next event
+	 * boundary, per the plumb contract.
+	 *
+	 * @param {string} path
+	 * @returns {void}
+	 */
+	onSnapshotWrite(path) {
+		if (path === "sys/plumb") {
+			queueMicrotask(() => {
+				this.drainPlumb().catch(() => {});
+			});
+		} else if (path === ".snarf") {
+			queueMicrotask(() => {
+				this.syncSnarf().catch(() => {});
+			});
+		}
+	}
+
+	/**
+	 * Drain one plumb message: parse, consume the file, and dispatch
+	 * through the translation table (docs/platform_obsidian.md). One
+	 * write is one message; a fresh write replaces the pending one.
+	 *
+	 * @returns {Promise<void>}
+	 */
+	async drainPlumb() {
+		if (!this.fs) return;
+		const bytes = this.fs.read("sys/plumb");
+		if (!bytes || bytes.length === 0) return;
+		const text = new TextDecoder().decode(bytes);
+		this.fs.remove("sys/plumb");
+		const message = parsePlumbMessage(text);
+		if (!message) {
+			console.debug("[uxn] plumb dropped: malformed message");
+			return;
+		}
+		await this.dispatchPlumb(message);
+	}
+
+	/**
+	 * The plumb translation table: `to: read` opens natively (anchor
+	 * aware), `to: edit` opens the editor, `to: launcher` closes the
+	 * leaf, `queued:` toasts. `cursor` and `return` drop (byte-offset
+	 * restore and round trips are ROM concerns); unknown destinations
+	 * drop with a host log.
+	 *
+	 * @param {{ headers: Record<string, string>, body: string }} message
+	 * @returns {Promise<void>}
+	 */
+	async dispatchPlumb(message) {
+		const { headers } = message;
+		const to = headers.to ?? "";
+		const path = headers.path ?? "";
+		if (headers.queued) {
+			new Notice("[ QUEUED VIA SPOOL ]");
+			return;
+		}
+		if (to === "launcher") {
+			this.leaf.detach();
+			return;
+		}
+		if ((to === "read" || to === "edit") && path) {
+			const vaultPath = this.plugin.backend.vaultPath?.(path) ?? null;
+			const resolved = vaultPath
+				? this.app.vault.getAbstractFileByPath(vaultPath)
+				: null;
+			if (!(resolved instanceof TFile)) {
+				console.debug(`[uxn] plumb target missing: ${to} ${path}`);
+				return;
+			}
+			if (to === "edit") {
+				await this.app.workspace.getLeaf(true).openFile(resolved, {
+					state: { mode: "source" },
+				});
+				return;
+			}
+			const anchor = headers.anchor ?? "";
+			const link =
+				anchor && resolved.extension === "md"
+					? `${resolved.path.replace(/\.md$/, "")}#${anchor}`
+					: resolved.path;
+			await this.app.workspace.openLinkText(link, "");
+			return;
+		}
+		if (to) {
+			console.debug(`[uxn] plumb dropped: to=${to}`);
+		}
+	}
+
+	/**
+	 * The .snarf clipboard bridge (app.md §4.3): a ROM snarf write
+	 * carries the text to the OS clipboard. The reverse direction rides
+	 * the paste event, which the vendored controller delivers as
+	 * Console input.
+	 *
+	 * @returns {Promise<void>}
+	 */
+	async syncSnarf() {
+		if (!this.fs) return;
+		const bytes = this.fs.read(".snarf");
+		if (!bytes) return;
+		const text = new TextDecoder().decode(bytes);
+		if (text === this.lastSnarf) return;
+		this.lastSnarf = text;
+		try {
+			await navigator.clipboard.writeText(text);
+		} catch {
+			try {
+				// Electron's clipboard works without web permissions.
+				// @ts-expect-error electron ships no renderer typings here
+				const electron = require("electron");
+				electron?.clipboard?.writeText?.(text);
+			} catch {
+				console.debug("[uxn] clipboard bridge unavailable");
+			}
+		}
+	}
+
+	/**
+	 * The 6-byte Varvara palette from Obsidian's own theme preference
+	 * (app.md §5.2), falling back to the OS color scheme. The HIG §3
+	 * Day/Night built-ins match lib/theme.tal's Alt+I built-ins.
+	 *
+	 * @returns {Uint8Array}
+	 */
+	themeForConfig() {
+		const config = /** @type {any} */ (this.app.vault).getConfig?.("theme");
+		const dark = config
+			? config === "obsidian"
+			: typeof window.matchMedia === "function"
+				? window.matchMedia("(prefers-color-scheme: dark)").matches
+				: false;
+		return dark
+			? Uint8Array.of(0x0f, 0x5c, 0x0f, 0x5c, 0x0f, 0x5c)
+			: Uint8Array.of(0xf0, 0xa4, 0xf0, 0xa4, 0xf0, 0xa4);
 	}
 
 	/**
@@ -315,6 +471,7 @@ export class RomLeafView extends FileView {
 	}
 
 	async onClose() {
+		this.closed = true;
 		if (this.flushTimer !== undefined) {
 			window.clearInterval(/** @type {any} */ (this.flushTimer));
 			this.flushTimer = undefined;

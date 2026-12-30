@@ -150,8 +150,8 @@ class MockLeaf {
 	/**
 	 * @param {any} file
 	 */
-	async openFile(file) {
-		this.openedFiles.push(file);
+	async openFile(file, openState) {
+		this.openedFiles.push({ file, openState });
 	}
 
 	async detach() {
@@ -248,8 +248,17 @@ class MockVault {
 	constructor() {
 		this.adapter = new MockAdapter();
 		this.configDir = ".obsidian";
+		/** @type {Record<string, string>} */
+		this.config = {};
 		/** @type {Map<string, Uint8Array>} */
 		this.files = new Map();
+	}
+
+	/**
+	 * @param {string} key
+	 */
+	getConfig(key) {
+		return this.config[key] ?? null;
 	}
 
 	/**
@@ -438,6 +447,9 @@ class HTMLElementShim {}
 if (typeof globalThis.window === "undefined") {
 	/** @type {any} */ (globalThis).window = globalThis;
 }
+/** @type {any} */ (globalThis).matchMedia = (/** @type {string} */ query) => ({
+	matches: query.includes("dark"),
+});
 
 const bundle = /** @type {any} */ (
 	require("../test/tmp/bundle-under-test.cjs")
@@ -474,6 +486,15 @@ function makeWorkspace(options = {}) {
 				leaves.push(new MockLeaf({ vault, workspace }));
 			}
 			return leaves[0];
+		},
+		/** @type {{ link: string, source: string }[]} */
+		openLinkTextCalls: [],
+		/**
+		 * @param {string} link
+		 * @param {string} source
+		 */
+		async openLinkText(link, source) {
+			this.openLinkTextCalls.push({ link, source });
 		},
 		revealLeaf() {},
 		detachLeavesOfType() {},
@@ -605,7 +626,7 @@ await test("openRomFile: opens the file on the single ROM leaf", async () => {
 	const { plugin, leaf, calculator } = await makeLoadedPlugin();
 	await plugin.openRomFile(calculator);
 	assert.equal(leaf.openedFiles.length, 1);
-	assert.equal(leaf.openedFiles[0].path, "apps/calculator/calculator.rom");
+	assert.equal(leaf.openedFiles[0].file.path, "apps/calculator/calculator.rom");
 });
 
 await test("pickRom: lists vault ROMs by metadata name", async () => {
@@ -648,7 +669,11 @@ await test("leaf: boots the vendored runner over the working-root snapshot", asy
 		[.../** @type {Uint8Array} */ (run.bytes)],
 		[...calculatorBytes],
 	);
-	assert.equal(view.fs.dirty.size, 0, "loading marks nothing dirty");
+	assert.deepEqual(
+		[...view.fs.dirty.keys()],
+		[".theme"],
+		"loading marks nothing dirty; the theme generation does",
+	);
 });
 
 await test("leaf: restarts the ROM on exit and stops it on close", async () => {
@@ -697,7 +722,10 @@ await test("leaf: close flushes the snapshot to the working root", async () => {
 	assert.ok(
 		view.fs.write("var/cache/probe.txt", new TextEncoder().encode("hello")),
 	);
-	assert.equal(view.fs.dirty.size, 1);
+	assert.ok(
+		view.fs.dirty.has("var/cache/probe.txt"),
+		"the probe write is dirty",
+	);
 	await view.onClose();
 	const stored = /** @type {Uint8Array} */ (
 		view.plugin.backend.adapter.files.get("var/cache/probe.txt")
@@ -716,4 +744,151 @@ await test("leaf: a runtime boot failure renders the honest state", async () => 
 		.join(" ");
 	assert.ok(text.includes("failed to load"), `fallback note rendered: ${text}`);
 	assert.ok(view.runner === null, "no runner booted");
+});
+
+await test("plumb: parses headers, body, and drops malformed messages", () => {
+	const message = bundle.parsePlumbMessage(
+		"to: edit\npath: notes/todo.md\nfocus: yes\n\nbody line\n",
+	);
+	assert.deepEqual(message?.headers, {
+		to: "edit",
+		path: "notes/todo.md",
+		focus: "yes",
+	});
+	assert.equal(message?.body, "body line");
+	const compact = bundle.parsePlumbMessage("to:read");
+	assert.deepEqual(compact?.headers, { to: "read" });
+	assert.equal(bundle.parsePlumbMessage("garbage without colon"), null);
+});
+
+await test("plumb: dispatches the translation table", async () => {
+	const made = await makeLoadedPlugin();
+	made.vault.seedFile("notes/a.md", new TextEncoder().encode("# A"));
+	const view = await bootView(made.plugin, made.leaf, made.calculator);
+	/** @type {any} */ (made.vault).config.theme = "obsidian";
+	const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	await view.fs.write(
+		"sys/plumb",
+		new TextEncoder().encode("to: edit\npath: notes/a.md\n"),
+	);
+	await tick();
+	assert.equal(
+		made.workspace.leaves[0].openedFiles.at(-1)?.openState?.state?.mode,
+		"source",
+	);
+
+	await view.fs.write(
+		"sys/plumb",
+		new TextEncoder().encode("to: read\npath: notes/a.md\nanchor: intro\n"),
+	);
+	await tick();
+	assert.equal(made.workspace.openLinkTextCalls.at(-1)?.link, "notes/a#intro");
+
+	await view.fs.write("sys/plumb", new TextEncoder().encode("to: launcher\n"));
+	await tick();
+	assert.equal(made.leaf.detached, true, "launcher closes the leaf");
+});
+
+await test("plumb: queued toasts, one write is one message, malformed drops", async () => {
+	const made = await makeLoadedPlugin();
+	made.vault.seedFile("notes/first.md", new TextEncoder().encode("# 1"));
+	made.vault.seedFile("notes/second.md", new TextEncoder().encode("# 2"));
+	const view = await bootView(made.plugin, made.leaf, made.calculator);
+	const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	await view.fs.write(
+		"sys/plumb",
+		new TextEncoder().encode("to: read\nqueued: 19b4e02a77c1d804\n"),
+	);
+	await tick();
+	assert.equal(notices.at(-1), "[ QUEUED VIA SPOOL ]");
+
+	// Two writes inside one synchronous burst (as one ROM vector writes
+	// them): the fresh write replaces the pending message before the host
+	// drains at the next event boundary.
+	view.fs.write(
+		"sys/plumb",
+		new TextEncoder().encode("to: read\npath: notes/first.md\n"),
+	);
+	view.fs.write(
+		"sys/plumb",
+		new TextEncoder().encode("to: read\npath: notes/second.md\n"),
+	);
+	await tick();
+	assert.equal(
+		made.workspace.openLinkTextCalls.filter((c) => c.link === "notes/first.md")
+			.length,
+		0,
+	);
+	assert.equal(
+		made.workspace.openLinkTextCalls.filter((c) => c.link === "notes/second.md")
+			.length,
+		1,
+	);
+	assert.equal(
+		view.fs.read("sys/plumb"),
+		null,
+		"the host consumed the message",
+	);
+
+	await view.fs.write(
+		"sys/plumb",
+		new TextEncoder().encode("malformed without colon\n"),
+	);
+	await tick();
+	assert.equal(view.fs.read("sys/plumb"), null, "malformed messages drop");
+});
+
+await test("snarf: ROM snarf writes reach the OS clipboard", async () => {
+	const { plugin, leaf, calculator } = await makeLoadedPlugin();
+	const view = await bootView(plugin, leaf, calculator);
+	const written = [];
+	const descriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	Object.defineProperty(globalThis, "navigator", {
+		configurable: true,
+		value: {
+			clipboard: {
+				/** @param {string} text */ writeText: async (text) => {
+					written.push(text);
+				},
+			},
+		},
+	});
+	try {
+		await view.fs.write(".snarf", new TextEncoder().encode("hello snarf"));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assert.deepEqual(written, ["hello snarf"]);
+		// identical content does not re-write the clipboard
+		await view.fs.write(".snarf", new TextEncoder().encode("hello snarf"), {
+			append: false,
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assert.equal(written.length, 1);
+	} finally {
+		if (descriptor) Object.defineProperty(globalThis, "navigator", descriptor);
+	}
+});
+
+await test("theme: generated from Obsidian prefs when absent, preserved when present", async () => {
+	const made = await makeLoadedPlugin();
+	/** @type {any} */ (made.vault).config.theme = "moonstone";
+	const view = await bootView(made.plugin, made.leaf, made.calculator);
+	assert.deepEqual(
+		[.../** @type {Uint8Array} */ (view.fs.read(".theme"))],
+		[0xf0, 0xa4, 0xf0, 0xa4, 0xf0, 0xa4],
+	);
+
+	// a working root that already carries .theme keeps it
+	const made2 = await makeLoadedPlugin();
+	made2.vault.adapter.seedFile(
+		".theme",
+		Uint8Array.of(0x01, 0x02, 0x03, 0x04, 0x05, 0x06),
+	);
+	/** @type {any} */ (made2.vault).config.theme = "obsidian";
+	const view2 = await bootView(made2.plugin, made2.leaf, made2.calculator);
+	assert.deepEqual(
+		[.../** @type {Uint8Array} */ (view2.fs.read(".theme"))],
+		[0x01, 0x02, 0x03, 0x04, 0x05, 0x06],
+	);
 });

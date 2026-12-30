@@ -266,3 +266,4 @@ class UxnSettingTab extends PluginSettingTab {
 
 // Exported for tests; not part of the plugin surface.
 export { createBackend, loadSnapshot, SnapshotFs } from "./backend.js";
+export { parsePlumbMessage } from "./plumb.js";
