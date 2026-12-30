@@ -78,6 +78,7 @@ class FakeRunner extends StubElement {
 		/** @type {{ bytes: Uint8Array, workdir: string, env: any }[]} */
 		this.runs = [];
 		this.stops = 0;
+		this.removed = false;
 		this.emu = {
 			controller: {
 				disposed: 0,
@@ -99,6 +100,10 @@ class FakeRunner extends StubElement {
 		this.canvas = new StubElement("canvas");
 	}
 
+	get isConnected() {
+		return !this.removed;
+	}
+
 	/**
 	 * @param {Uint8Array} bytes
 	 * @param {string} workdir
@@ -110,6 +115,10 @@ class FakeRunner extends StubElement {
 
 	stop() {
 		this.stops += 1;
+	}
+
+	remove() {
+		this.removed = true;
 	}
 }
 

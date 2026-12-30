@@ -34,6 +34,10 @@ export class RomLeafView extends FileView {
 		this.allowNoFile = true;
 		/** @type {string | null} */
 		this.romLabel = null;
+		/** @type {string | null} */
+		this.romPath = null;
+		/** @type {string | null} */
+		this.bootedFor = null;
 		/** @type {any} */
 		this.runner = null;
 		/** @type {SnapshotFs | null} */
@@ -64,7 +68,48 @@ export class RomLeafView extends FileView {
 		return extension === "rom";
 	}
 
+	/**
+	 * The FileView base resolves an attached TFile, but some open paths
+	 * deliver the file as a path string in the leaf state instead. Capture
+	 * both shapes and resolve lazily, so every open path boots the ROM.
+	 *
+	 * @param {any} state
+	 * @param {any} result
+	 * @returns {Promise<void>}
+	 */
+	async setState(state, result) {
+		const raw = state?.file;
+		if (typeof raw === "string") {
+			this.romPath = raw;
+		} else if (raw?.path) {
+			this.romPath = raw.path;
+			this.file = raw;
+		}
+		await super.setState(state, result);
+		await this.resolveRomPath();
+	}
+
+	/**
+	 * @returns {Record<string, unknown>}
+	 */
+	getState() {
+		return { file: this.file?.path ?? null };
+	}
+
+	/**
+	 * Resolve a captured path into the attached file, if not set yet.
+	 */
+	resolveRomPath() {
+		if (!this.file && this.romPath) {
+			const resolved = this.app.vault.getAbstractFileByPath(this.romPath);
+			if (resolved instanceof TFile) {
+				this.file = resolved;
+			}
+		}
+	}
+
 	async onOpen() {
+		this.resolveRomPath();
 		if (this.file) {
 			await this.boot();
 		} else {
@@ -98,6 +143,10 @@ export class RomLeafView extends FileView {
 			new Notice("The attached file is not a Volvelle ROM");
 			return;
 		}
+		if (this.bootedFor === file.path && this.runner?.isConnected) {
+			return; // already running this ROM (setState + onLoadFile ordering)
+		}
+		this.bootedFor = file.path;
 		const bytes = await this.plugin.readRomFile(file);
 		if (!bytes || bytes.length === 0) {
 			new Notice(`The ${file.name} ROM could not be loaded.`);
@@ -207,6 +256,10 @@ export class RomLeafView extends FileView {
 	 */
 	async restart() {
 		if (this.file) {
+			// An explicit restart (halt, Alt+Esc) re-boots even though the
+			// same file is attached; the boot guard covers only the
+			// setState + onLoadFile double-attach ordering.
+			this.bootedFor = null;
 			await this.boot();
 		}
 	}
