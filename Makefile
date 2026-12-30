@@ -42,10 +42,17 @@ test: node_modules/.install-stamp $(PLUG)/main.js
 lint:
 	$(BIOME) check --write $(PLUG)/src test
 
+UXN5 := vendor/volvelle-web/vendor/uxn5/src
+DEST := $(VAULT)/.obsidian/plugins/volvelle-runtime
+
 install: all
-	mkdir -p $(VAULT)/.obsidian/plugins/volvelle-runtime
-	cp manifest.json $(PLUG)/main.js $(PLUG)/styles.css $(VAULT)/.obsidian/plugins/volvelle-runtime/
-	@echo "installed volvelle-runtime into $(VAULT)/.obsidian/plugins/volvelle-runtime"
+	mkdir -p $(DEST)/vendor/uxn5/src/devices
+	cp manifest.json $(PLUG)/main.js $(PLUG)/styles.css $(DEST)/
+	# The uxn5 core and devices load as classic scripts at boot and must
+	# ship next to main.js under the same vendor layout.
+	cp $(UXN5)/uxn-wasm.js $(UXN5)/uxn.js $(DEST)/vendor/uxn5/src/
+	cp $(UXN5)/devices/system.js $(UXN5)/devices/console.js $(UXN5)/devices/screen.js $(UXN5)/devices/datetime.js $(UXN5)/devices/mouse.js $(DEST)/vendor/uxn5/src/devices/
+	@echo "installed volvelle-runtime into $(DEST)"
 
 clean:
 	rm -f $(PLUG)/main.js

@@ -119,7 +119,7 @@ export class RomLeafView extends FileView {
 		for (let i = 0; i < 40; i++) {
 			this.resolveRomPath();
 			if (this.file) {
-				await this.boot();
+				await this.bootSafe();
 				return;
 			}
 			await new Promise((resolve) => window.setTimeout(resolve, 25));
@@ -278,7 +278,26 @@ export class RomLeafView extends FileView {
 			// same file is attached; the boot guard covers only the
 			// setState + onLoadFile double-attach ordering.
 			this.bootedFor = null;
+			await this.bootSafe();
+		}
+	}
+
+	/**
+	 * Boot wrapper: failures render the honest state in the view instead
+	 * of a blank leaf, and log to the console.
+	 *
+	 * @returns {Promise<void>}
+	 */
+	async bootSafe() {
+		try {
 			await this.boot();
+		} catch (error) {
+			console.error("[volvelle-runtime] boot failed", error);
+			this.contentEl.empty();
+			const note = document.createElement("p");
+			note.textContent =
+				"The Volvelle runtime failed to load. See the developer console.";
+			this.contentEl.appendChild(note);
 		}
 	}
 

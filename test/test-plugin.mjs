@@ -706,3 +706,16 @@ await test("leaf: close flushes the snapshot to the working root", async () => {
 	);
 	assert.equal(new TextDecoder().decode(stored), "hello");
 });
+
+await test("leaf: a runtime boot failure renders the honest state", async () => {
+	const { plugin, leaf, calculator } = await makeLoadedPlugin();
+	const view = /** @type {any} */ (plugin.pluginViewFactory(leaf));
+	view.file = calculator;
+	plugin.scriptsReady = Promise.reject(new Error("script load failed"));
+	await view.onOpen();
+	const text = view.contentEl.children
+		.map((/** @type {any} */ el) => el.textContent ?? "")
+		.join(" ");
+	assert.ok(text.includes("failed to load"), `fallback note rendered: ${text}`);
+	assert.ok(view.runner === null, "no runner booted");
+});
