@@ -112,10 +112,16 @@ export class RomLeafView extends FileView {
 	}
 
 	async onOpen() {
+		this.contentEl.empty();
+		const loading = document.createElement("p");
+		loading.textContent = "Loading ROM…";
+		loading.className = "volvelle-rom-loading";
+		this.contentEl.appendChild(loading);
 		this.resolveRomPath();
 		// Extension opens, embeds, session restores, and openFile attach
 		// the file at different times, sometimes after onOpen. Watch
-		// briefly for the attachment before rendering the honest fallback.
+		// briefly for the attachment; "Loading ROM…" stays visible while
+		// the scripts and the working-root snapshot load.
 		for (let i = 0; i < 40; i++) {
 			this.resolveRomPath();
 			if (this.file) {
@@ -124,10 +130,9 @@ export class RomLeafView extends FileView {
 			}
 			await new Promise((resolve) => window.setTimeout(resolve, 25));
 		}
-		this.contentEl.empty();
-		const note = document.createElement("p");
-		note.textContent = `No ROM attached.${this.romPath ? ` (${this.romPath})` : ""}`;
-		this.contentEl.appendChild(note);
+		// Nothing attached within the settle window: honest absence.
+		loading.textContent = `No ROM attached.${this.romPath ? ` (${this.romPath})` : ""}`;
+		loading.className = "volvelle-rom-empty";
 		console.debug(
 			`[volvelle-runtime] no ROM attached: file=${String(this.file)} romPath=${String(this.romPath)}`,
 		);
