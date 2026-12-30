@@ -1,6 +1,7 @@
 # obsidian-volvelle-runtime — POSIX make entry point
 # Layout: plugins/runtime/ (the plugin), vendor/volvelle-web/ (vendored
-# runtime, see its VENDOR.md), roms/ (vendored ROM artifacts)
+# runtime, see its VENDOR.md). ROMs are not shipped: the plugin loads
+# whatever .rom files the vault holds.
 # Targets: plugins/runtime/main.js, check (tsc --checkJs), test, lint,
 #          install (into an Obsidian vault), clean
 
@@ -12,7 +13,6 @@ VAULT ?= $(HOME)/Vault
 PLUG := plugins/runtime
 UI := $(wildcard $(PLUG)/src/*.js)
 TESTS := $(wildcard test/test-*.mjs)
-ROMS := $(wildcard roms/*/*.rom)
 
 .PHONY: all check test lint install clean
 
@@ -34,22 +34,18 @@ check: node_modules/.install-stamp
 	$(BIN)/tsc --noEmit --checkJs --target es2022 --module nodenext \
 		--moduleResolution nodenext --strict --allowJs --types node
 
-test: node_modules/.install-stamp $(PLUG)/main.js roms/index.json
+test: node_modules/.install-stamp $(PLUG)/main.js
 	@for t in $(TESTS); do \
 		echo "== $$t"; $(NODE) $$t || exit 1; \
 	done
 
 lint:
-	$(BIOME) check --write $(PLUG)/src test scripts
+	$(BIOME) check --write $(PLUG)/src test
 
-install: all roms/index.json
+install: all
 	mkdir -p $(VAULT)/.obsidian/plugins/volvelle-runtime
 	cp manifest.json $(PLUG)/main.js $(PLUG)/styles.css $(VAULT)/.obsidian/plugins/volvelle-runtime/
-	cp -R roms $(VAULT)/.obsidian/plugins/volvelle-runtime/roms
 	@echo "installed volvelle-runtime into $(VAULT)/.obsidian/plugins/volvelle-runtime"
-
-roms/index.json: $(ROMS) scripts/rom-index.mjs
-	$(NODE) scripts/rom-index.mjs
 
 clean:
 	rm -f $(PLUG)/main.js

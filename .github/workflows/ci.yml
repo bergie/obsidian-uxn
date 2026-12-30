@@ -39,4 +39,3 @@ jobs:
             plugins/runtime/main.js
             manifest.json
             plugins/runtime/styles.css
-            roms/

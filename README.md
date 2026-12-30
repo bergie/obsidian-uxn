@@ -24,11 +24,23 @@ One setting names the working root:
 | Vault mode (default) | Desktop and mobile | Inside the vault. Default: the vault root |
 | Gateway mode | Desktop with Node.js | An absolute path to the [volvelle-gateway](https://github.com/bergie/volvelle-gateway) working root. The vault stays clean |
 
-## Vendored runtime
+## ROMs come from the vault
 
-The plugin vendors the [Volvelle web runtime](https://github.com/bergie/volvelle/blob/main/docs/platform_web.md) from the volvelle repository. `vendor/volvelle-web/VENDOR.md` pins the source commits. The vendored files are never edited; local deltas live in one documented stub.
+The plugin ships no ROMs. It opens whatever `.rom` files the vault holds, wherever they live. A natural spot mirrors the runtime's own install layout:
 
-The vendored ROMs under `roms/` are committed artifacts, re-vendored deliberately from their ROM repositories.
+```text
+apps/calculator/calculator.rom
+```
+
+A ROM opens three ways:
+
+| Entry | Action |
+| --- | --- |
+| File explorer | Click a `.rom` file, or right-click and pick `Open in ROM leaf` |
+| Embed | Put `![[calculator.rom]]` in a note; the ROM renders in the embed |
+| Command | `Open ROM leaf` picks a ROM by its metadata name |
+
+The ROM still runs against the working root as its File root, not against the ROM file's folder.
 
 ## Honest absence
 
@@ -36,6 +48,7 @@ The vendored ROMs under `roms/` are committed artifacts, re-vendored deliberatel
 | --- | --- |
 | Console transport (`nc`) | Not fulfilled. Index ROMs make no `nc` requests, and `sys/ctl` reports the absent state |
 | Launcher and app switching | No launcher. `to: launcher` closes the leaf. Other `launch` ids show a notice |
+| Multiple live ROM views | One view at a time. The vendored runtime resolves element ids by document lookup, so an embed and a leaf would race for them |
 | Host graphs | A bundle without `graphs/host.json` runs standalone. Graph boot is not implemented yet |
 | Plumb translation and ledger projection | Not implemented yet |
 
@@ -43,7 +56,7 @@ The vendored ROMs under `roms/` are committed artifacts, re-vendored deliberatel
 
 | Command | Action |
 | --- | --- |
-| Open ROM leaf | Picks a vendored ROM and opens it in a leaf. One leaf stays active; a second pick reveals the existing one |
+| Open ROM leaf | Picks a `.rom` file from the vault and opens it in a leaf. One leaf stays active; a second pick reuses it |
 
 ## Related plugins
 

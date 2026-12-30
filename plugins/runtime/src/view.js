@@ -6,9 +6,13 @@
  * the Alt+Esc host intercept; this view wires it to the leaf, scopes key
  * capture to the leaf, and syncs the File-device snapshot to the
  * persistence backend.
+ *
+ * The view extends FileView and is registered as the opener for the
+ * `rom` extension, so a ROM opens from the file explorer, from an embed
+ * (`![[calculator.rom]]`), and from the Open ROM leaf command alike.
  */
 
-import { ItemView, Notice } from "obsidian";
+import { FileView, Notice, TFile } from "obsidian";
 import {
 	displayName,
 	parseMetadata,
@@ -18,16 +22,7 @@ import { loadSnapshot, SnapshotFs } from "./backend.js";
 
 export const VIEW_TYPE_VOLVELLE_ROM = "volvelle-rom-view";
 
-/**
- * The plugin surface the leaf view uses.
- *
- * @typedef {Object} VolvelleRuntimePluginApi
- * @property {(id: string | null) => Promise<Uint8Array | null>} readRom
- * @property {() => Promise<void>} ensureRuntimeScripts
- * @property {import('./backend.js').WorkingRootBackend} backend
- */
-
-export class RomLeafView extends ItemView {
+export class RomLeafView extends FileView {
 	/**
 	 * @param {import('obsidian').WorkspaceLeaf} leaf
 	 * @param {VolvelleRuntimePluginApi} plugin
@@ -35,8 +30,8 @@ export class RomLeafView extends ItemView {
 	constructor(leaf, plugin) {
 		super(leaf);
 		this.plugin = plugin;
-		/** @type {string | null} */
-		this.romId = null;
+		this.navigation = true;
+		this.allowNoFile = true;
 		/** @type {string | null} */
 		this.romLabel = null;
 		/** @type {any} */
@@ -62,48 +57,54 @@ export class RomLeafView extends ItemView {
 	}
 
 	/**
-	 * @param {any} state
-	 * @param {any} result
-	 * @returns {Promise<void>}
+	 * @param {string} extension
+	 * @returns {boolean}
 	 */
-	async setState(state, result) {
-		this.romId = state?.rom ?? this.romId;
-		await super.setState(state, result);
-	}
-
-	/**
-	 * @returns {any}
-	 */
-	getState() {
-		return { rom: this.romId };
+	canAcceptExtension(extension) {
+		return extension === "rom";
 	}
 
 	async onOpen() {
-		this.navigation = false;
-		this.contentEl.empty();
-		this.contentEl.addClass("volvelle-rom-leaf");
-		if (!this.romId) {
+		if (this.file) {
+			await this.boot();
+		} else {
+			this.contentEl.empty();
 			const note = document.createElement("p");
-			note.textContent = "No ROM selected. Use the Open ROM leaf command.";
+			note.textContent = "No ROM attached.";
 			this.contentEl.appendChild(note);
-			return;
 		}
+	}
+
+	/**
+	 * The FileView file hook: fires when the view gains a file, including
+	 * the first open and a later file switch on the same leaf.
+	 *
+	 * @param {TFile} _file
+	 * @returns {Promise<void>}
+	 */
+	async onLoadFile(_file) {
+		this.romLabel = null;
 		await this.boot();
 	}
 
 	/**
-	 * Boot (or re-boot) the vendored ROM in this leaf.
+	 * Boot (or re-boot) the vendored ROM for the attached file.
 	 *
 	 * @returns {Promise<void>}
 	 */
 	async boot() {
-		const bytes = await this.plugin.readRom(this.romId);
+		const file = this.file;
+		if (!(file instanceof TFile) || file.extension !== "rom") {
+			new Notice("The attached file is not a Volvelle ROM");
+			return;
+		}
+		const bytes = await this.plugin.readRomFile(file);
 		if (!bytes || bytes.length === 0) {
-			new Notice(`The ${this.romId} ROM could not be loaded.`);
+			new Notice(`The ${file.name} ROM could not be loaded.`);
 			return;
 		}
 		const meta = parseMetadata(bytes);
-		this.romLabel = displayName(meta) ?? this.romId;
+		this.romLabel = displayName(meta) ?? file.basename;
 		await this.plugin.ensureRuntimeScripts();
 
 		if (!this.fs) {
@@ -133,11 +134,12 @@ export class RomLeafView extends ItemView {
 				);
 			},
 		);
+		this.contentEl.empty();
 		this.contentEl.appendChild(this.runner);
 		await this.waitForDom();
-		// Workdir is empty: the ROM sees the working root directly, per
-		// utility.md §7.6. persistable is false: the snapshot syncs through
-		// the plugin's flush, not OPFS.
+		// The ROM sees the working root directly, per utility.md §7.6.
+		// persistable is false: the snapshot syncs through the plugin's
+		// flush, not OPFS.
 		await this.runner.run(bytes, "", { fs: this.fs, persistable: false });
 		this.scopeKeys();
 		if (this.flushTimer === undefined) {
@@ -204,7 +206,7 @@ export class RomLeafView extends ItemView {
 	 * @returns {Promise<void>}
 	 */
 	async restart() {
-		if (this.romId) {
+		if (this.file) {
 			await this.boot();
 		}
 	}
@@ -230,3 +232,12 @@ export class RomLeafView extends ItemView {
 		this.runner?.stop();
 	}
 }
+
+/**
+ * The plugin surface the leaf view uses.
+ *
+ * @typedef {Object} VolvelleRuntimePluginApi
+ * @property {(file: TFile) => Promise<Uint8Array | null>} readRomFile
+ * @property {() => Promise<void>} ensureRuntimeScripts
+ * @property {import('./backend.js').WorkingRootBackend} backend
+ */

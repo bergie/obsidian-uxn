@@ -1,8 +1,9 @@
 // Plugin-level smoketests: load the built plugin bundle against a mock
-// obsidian module and a mock vault, then drive the ROM leaf lifecycle —
-// boot wiring, restart on exit, leaf-scoped keys, launch handling, and
-// flush on close. The vendored runtime keeps its own browser test suite;
-// these tests cover the glue.
+// obsidian module and a mock vault, then drive the ROM view lifecycle —
+// extension registration, file-menu entry, vault discovery, boot wiring,
+// restart on exit, leaf-scoped keys, launch handling, and flush on close.
+// The vendored runtime keeps its own browser test suite; these tests
+// cover the glue.
 
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -112,6 +113,19 @@ class FakeRunner extends StubElement {
 	}
 }
 
+class MockTFile {
+	/**
+	 * @param {string} path
+	 */
+	constructor(path) {
+		this.path = path;
+		this.name = path.split("/").pop();
+		this.basename = this.name.replace(/\.[^.]+$/, "");
+		this.extension = path.split(".").pop();
+		this.stat = { mtime: 1735563000000, size: 0 };
+	}
+}
+
 class MockLeaf {
 	/**
 	 * @param {any} app
@@ -119,22 +133,16 @@ class MockLeaf {
 	constructor(app) {
 		this.app = app;
 		this.view = null;
-		this.viewStates = [];
+		/** @type {any[]} */
+		this.openedFiles = [];
 		this.detached = false;
 	}
 
 	/**
-	 * @param {any} state
+	 * @param {any} file
 	 */
-	async setViewState(state) {
-		this.viewStates.push(state);
-		const factory = this.app.workspace.viewFactory;
-		if (state.type === "volvelle-rom-view" && factory) {
-			const view = factory(this);
-			await view.setState(state.state ?? {});
-			await view.onOpen();
-			this.view = view;
-		}
+	async openFile(file) {
+		this.openedFiles.push(file);
 	}
 
 	async detach() {
@@ -161,15 +169,6 @@ class MockAdapter {
 	 */
 	async exists(p) {
 		return this.files.has(p);
-	}
-
-	/**
-	 * @param {string} p
-	 */
-	async read(p) {
-		const bytes = this.files.get(p);
-		if (!bytes) throw new Error(`missing ${p}`);
-		return new TextDecoder().decode(bytes);
 	}
 
 	/**
@@ -235,6 +234,48 @@ class MockAdapter {
 	}
 }
 
+/** Minimal Vault stand-in: file objects over a byte map. */
+class MockVault {
+	constructor() {
+		this.adapter = new MockAdapter();
+		this.configDir = ".obsidian";
+		/** @type {Map<string, Uint8Array>} */
+		this.files = new Map();
+	}
+
+	/**
+	 * @param {string} path
+	 * @param {Uint8Array} bytes
+	 */
+	seedFile(path, bytes) {
+		this.files.set(path, bytes);
+	}
+
+	/**
+	 * @returns {MockTFile[]}
+	 */
+	getFiles() {
+		return [...this.files.keys()].map((path) => new MockTFile(path));
+	}
+
+	/**
+	 * @param {string} path
+	 */
+	getAbstractFileByPath(path) {
+		if (!this.files.has(path)) return null;
+		return new MockTFile(path);
+	}
+
+	/**
+	 * @param {any} file
+	 */
+	async readBinary(file) {
+		const bytes = this.files.get(file.path);
+		if (!bytes) throw new Error(`missing ${file.path}`);
+		return bytes;
+	}
+}
+
 // ---------------------------------------------------------------- mocks
 
 class StubView {
@@ -246,6 +287,7 @@ class StubView {
 		this.app = leaf.app;
 		this.contentEl = new StubElement();
 		this.navigation = true;
+		this.file = null;
 	}
 
 	/**
@@ -255,7 +297,8 @@ class StubView {
 	async setState(_state, _result) {}
 }
 
-class ItemView extends StubView {}
+/** The real plugin extends FileView; the mock stands in for it. */
+class FileView extends StubView {}
 
 class Plugin {
 	/**
@@ -267,6 +310,10 @@ class Plugin {
 		this.manifest = manifest;
 		/** @type {any[]} */
 		this.commands = [];
+		/** @type {((leaf: MockLeaf) => unknown) | null} */
+		this.pluginViewFactory = null;
+		/** @type {string[]} */
+		this.registeredExtensions = [];
 	}
 
 	/**
@@ -287,6 +334,14 @@ class Plugin {
 		this.pluginViewFactory = factory;
 	}
 
+	/**
+	 * @param {string[]} extensions
+	 * @param {string} _viewType
+	 */
+	registerExtensions(extensions, _viewType) {
+		this.registeredExtensions.push(...extensions);
+	}
+
 	registerEvent() {}
 	registerDomEvent() {}
 	registerInterval(id) {
@@ -298,9 +353,12 @@ class Plugin {
 	async saveData() {}
 }
 
+/** @type {any[]} */
+const openedModals = [];
 class FuzzySuggestModal {
 	constructor(app) {
 		this.app = app;
+		openedModals.push(this);
 	}
 	open() {}
 }
@@ -320,8 +378,10 @@ class Setting {
 
 const obsidianMock = {
 	Plugin,
-	ItemView,
+	ItemView: StubView,
+	FileView,
 	Notice,
+	TFile: MockTFile,
 	FuzzySuggestModal,
 	PluginSettingTab,
 	Setting,
@@ -371,80 +431,93 @@ if (typeof globalThis.window === "undefined") {
 }
 
 const bundle = /** @type {any} */ (
-	require("../test/tmp/bundle-under-test.cjs")
+	require("/Users/bergie/Projects/obsidian-volvelle-runtime/test/tmp/bundle-under-test.cjs")
 );
 
 // ---------------------------------------------------------------- fixture
 
 const calculatorBytes = new Uint8Array(
-	readFileSync("roms/calculator/calculator.rom"),
+	readFileSync("test/fixtures/calculator.rom"),
 );
-const statusBytes = new Uint8Array(readFileSync("roms/status/status.rom"));
 
 /**
- * @param {{roms?: boolean}} [options]
- * @returns {{ adapter: MockAdapter, workspace: any }}
+ * A workspace whose vault holds one .rom file at the runtime install
+ * layout, and whose (separate) working root starts empty.
+ *
+ * @returns {{ vault: MockVault, workspace: any }}
  */
 function makeWorkspace(options = {}) {
-	const adapter = new MockAdapter();
+	const vault = new MockVault();
 	if (options.roms !== false) {
-		adapter.seedFile(
-			".obsidian/plugins/volvelle-runtime/roms/calculator/calculator.rom",
-			calculatorBytes,
-		);
-		adapter.seedFile(
-			".obsidian/plugins/volvelle-runtime/roms/status/status.rom",
-			statusBytes,
-		);
+		vault.seedFile("apps/calculator/calculator.rom", calculatorBytes);
 	}
 	/** @type {MockLeaf[]} */
 	const leaves = [];
+	/** @type {Map<string, ((...args: any[]) => unknown)[]>} */
+	const listeners = new Map();
 	const workspace = {
 		leaves,
-		viewFactory: null,
+		listeners,
 		getLeavesOfType: () =>
 			leaves.filter(
 				(leaf) => leaf.view?.getViewType?.() === "volvelle-rom-view",
 			),
 		getLeaf: () => {
-			// Obsidian may split leaves; the mock keeps one stable leaf so a
-			// caller that pre-creates it and openLeaf() see the same one.
 			if (!leaves[0]) {
-				leaves.push(
-					new MockLeaf({
-						vault: { adapter, configDir: ".obsidian" },
-						workspace,
-					}),
-				);
+				leaves.push(new MockLeaf({ vault, workspace }));
 			}
 			return leaves[0];
 		},
 		revealLeaf() {},
 		detachLeavesOfType() {},
+		on(name, handler) {
+			const arr = listeners.get(name) ?? [];
+			arr.push(handler);
+			listeners.set(name, arr);
+			return handler;
+		},
 	};
-	return { adapter, workspace };
+	return { vault, workspace };
 }
 
 /**
- * Load the plugin and open a calculator leaf through the workspace path.
+ * Load the plugin with one calculator ROM in the vault.
  *
- * @param {{roms?: boolean}} [options]
- * @returns {Promise<{plugin: any, adapter: MockAdapter, workspace: any, leaf: MockLeaf, view: any}>}
+ * @returns {Promise<{plugin: any, vault: MockVault, workspace: any, leaf: MockLeaf, calculator: MockTFile}>}
  */
-async function makeLoadedPlugin(options = {}) {
-	const { adapter, workspace } = makeWorkspace(options);
-	const app = { vault: { adapter, configDir: ".obsidian" }, workspace };
+async function makeLoadedPlugin() {
+	const { vault, workspace } = makeWorkspace();
+	const app = { vault, workspace };
 	const plugin = new bundle.default(app, { id: "volvelle-runtime" });
 	await plugin.onload();
 	// Script loading is browser glue; fake it as already settled AFTER
 	// onload, which initializes the field.
 	plugin.scriptsReady = Promise.resolve();
-	workspace.viewFactory = plugin.pluginViewFactory;
-	const leaf = workspace.getLeaf();
-	await plugin.openLeaf({ id: "calculator" });
-	const view = leaf.view;
-	assert.ok(view, "the leaf holds the ROM view");
-	return { plugin, adapter, workspace, leaf, view };
+	const calculator = /** @type {MockTFile} */ (
+		vault.getAbstractFileByPath("apps/calculator/calculator.rom")
+	);
+	return {
+		plugin,
+		vault,
+		workspace,
+		leaf: workspace.getLeaf(),
+		calculator,
+	};
+}
+
+/**
+ * A booted ROM view over the calculator fixture.
+ *
+ * @param {any} plugin
+ * @param {MockLeaf} leaf
+ * @param {MockTFile} file
+ * @returns {Promise<any>}
+ */
+async function bootView(plugin, leaf, file) {
+	const view = /** @type {any} */ (plugin.pluginViewFactory(leaf));
+	view.file = file;
+	await view.onOpen();
+	return view;
 }
 
 // ---------------------------------------------------------------- tests
@@ -463,21 +536,96 @@ async function test(name, fn) {
 	}
 }
 
-await test("plugin: registers the ROM leaf view and command", async () => {
+await test("plugin: registers the rom extension, the view, and the command", async () => {
 	const { plugin } = await makeLoadedPlugin();
+	assert.deepEqual(plugin.registeredExtensions, ["rom"]);
+	assert.equal(typeof plugin.pluginViewFactory, "function");
 	assert.equal(plugin.commands.length, 1);
 	assert.equal(plugin.commands[0].id, "open-rom-leaf");
 });
 
-await test("openLeaf: opens a leaf with the ROM view state", async () => {
-	const { leaf } = await makeLoadedPlugin();
-	assert.equal(leaf.viewStates.length, 1);
-	assert.equal(leaf.viewStates[0].type, "volvelle-rom-view");
-	assert.deepEqual(leaf.viewStates[0].state, { rom: "calculator" });
+await test("file menu: offers Open in ROM leaf for .rom files only", async () => {
+	const { plugin, calculator } = await makeLoadedPlugin();
+	const handlers = plugin.app.workspace.listeners.get("file-menu") ?? [];
+	assert.equal(handlers.length, 1);
+
+	const menu = {
+		items: [],
+		/**
+		 * @param {(item: any) => void} build
+		 */
+		addItem(build) {
+			const item = {
+				title: "",
+				icon: "",
+				onClickFn: null,
+				/**
+				 * @param {string} t
+				 */
+				setTitle(t) {
+					this.title = t;
+					return this;
+				},
+				/**
+				 * @param {string} i
+				 */
+				setIcon(i) {
+					this.icon = i;
+					return this;
+				},
+				/**
+				 * @param {() => void} fn
+				 */
+				onClick(fn) {
+					this.onClickFn = fn;
+					return this;
+				},
+			};
+			build(item);
+			this.items.push(item);
+		},
+	};
+	for (const handler of handlers) handler(menu, calculator);
+	assert.equal(menu.items.length, 1);
+	assert.equal(menu.items[0].title, "Open in ROM leaf");
+
+	const note = new MockTFile("notes/a.md");
+	for (const handler of handlers) handler(menu, note);
+	assert.equal(menu.items.length, 1, "no menu entry for non-ROM files");
+});
+
+await test("openRomFile: opens the file on the single ROM leaf", async () => {
+	const { plugin, leaf, calculator } = await makeLoadedPlugin();
+	await plugin.openRomFile(calculator);
+	assert.equal(leaf.openedFiles.length, 1);
+	assert.equal(leaf.openedFiles[0].path, "apps/calculator/calculator.rom");
+});
+
+await test("pickRom: lists vault ROMs by metadata name", async () => {
+	const { plugin, calculator } = await makeLoadedPlugin();
+	await plugin.pickRom();
+	const modal = openedModals.at(-1);
+	assert.ok(modal, "the picker opened");
+	assert.deepEqual(
+		modal.roms.map((/** @type {any} */ r) => r.name),
+		["Calculator"],
+	);
+	assert.equal(modal.roms[0].file.path, calculator.path);
+});
+
+await test("pickRom: reports honestly when the vault holds no ROMs", async () => {
+	const { vault, workspace } = makeWorkspace({ roms: false });
+	const app = { vault, workspace };
+	const plugin = new bundle.default(app, { id: "volvelle-runtime" });
+	await plugin.onload();
+	plugin.scriptsReady = Promise.resolve();
+	await plugin.pickRom();
+	assert.equal(notices.at(-1), "No .rom files in the vault");
 });
 
 await test("leaf: boots the vendored runner over the working-root snapshot", async () => {
-	const { view } = await makeLoadedPlugin();
+	const { plugin, leaf, calculator } = await makeLoadedPlugin();
+	const view = await bootView(plugin, leaf, calculator);
 	assert.equal(view.getViewType(), "volvelle-rom-view");
 	assert.equal(view.getDisplayText(), "Volvelle: Calculator");
 	const runner = view.runner;
@@ -485,7 +633,7 @@ await test("leaf: boots the vendored runner over the working-root snapshot", asy
 	assert.equal(runner.runs.length, 1);
 	const run = runner.runs[0];
 	// the ROM sees the working root directly (utility.md §7.6), and the
-	// snapshot persistence goes through the plugin, not OPFS
+	// snapshot syncs through the plugin, not OPFS
 	assert.equal(run.workdir, "");
 	assert.equal(run.env.persistable, false);
 	assert.ok(run.env.fs instanceof bundle.SnapshotFs);
@@ -497,7 +645,8 @@ await test("leaf: boots the vendored runner over the working-root snapshot", asy
 });
 
 await test("leaf: restarts the ROM on exit and stops it on close", async () => {
-	const { view } = await makeLoadedPlugin();
+	const { plugin, leaf, calculator } = await makeLoadedPlugin();
+	const view = await bootView(plugin, leaf, calculator);
 	const firstRunner = view.runner;
 	await firstRunner.fire("exit");
 	await new Promise((resolve) => setTimeout(resolve, 0));
@@ -509,7 +658,8 @@ await test("leaf: restarts the ROM on exit and stops it on close", async () => {
 });
 
 await test("leaf: key capture is leaf-scoped to the runner canvas", async () => {
-	const { view } = await makeLoadedPlugin();
+	const { plugin, leaf, calculator } = await makeLoadedPlugin();
+	const view = await bootView(plugin, leaf, calculator);
 	const controller = view.runner.emu.controller;
 	assert.equal(controller.disposed, 1, "window listeners replaced");
 	const event = {
@@ -526,31 +676,24 @@ await test("leaf: key capture is leaf-scoped to the runner canvas", async () => 
 });
 
 await test("leaf: launch handling follows the plumb table", async () => {
-	const { leaf, view } = await makeLoadedPlugin();
+	const { plugin, leaf, calculator } = await makeLoadedPlugin();
+	const view = await bootView(plugin, leaf, calculator);
 	await view.runner.fire("launch", { detail: { id: "notes" } });
 	assert.ok(notices.at(-1).includes("unavailable in a leaf"));
 	await view.runner.fire("launch", { detail: { id: "launcher" } });
 	assert.equal(leaf.detached, true);
 });
 
-await test("leaf: close flushes the snapshot to the vault", async () => {
-	const { adapter, view } = await makeLoadedPlugin();
+await test("leaf: close flushes the snapshot to the working root", async () => {
+	const { plugin, leaf, calculator } = await makeLoadedPlugin();
+	const view = await bootView(plugin, leaf, calculator);
 	assert.ok(
 		view.fs.write("var/cache/probe.txt", new TextEncoder().encode("hello")),
 	);
 	assert.equal(view.fs.dirty.size, 1);
 	await view.onClose();
 	const stored = /** @type {Uint8Array} */ (
-		adapter.files.get("var/cache/probe.txt")
+		view.plugin.backend.adapter.files.get("var/cache/probe.txt")
 	);
 	assert.equal(new TextDecoder().decode(stored), "hello");
-});
-
-await test("pickRom: reports honestly when no ROMs are vendored", async () => {
-	const { adapter, workspace } = makeWorkspace({ roms: false });
-	const app = { vault: { adapter, configDir: ".obsidian" }, workspace };
-	const plugin = new bundle.default(app, { id: "volvelle-runtime" });
-	await plugin.onload();
-	await plugin.pickRom();
-	assert.equal(notices.at(-1), "No ROMs vendored in the plugin directory");
 });

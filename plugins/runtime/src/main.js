@@ -5,6 +5,10 @@
  * one leaf runs one ROM, chromeless, over the File-device contracts of the
  * working root. The plugin fulfills no Console transport; `sys/ctl`
  * reports its honest absent state, and index ROMs make no `nc` requests.
+ *
+ * The plugin ships no ROMs: it opens whatever `.rom` files the vault
+ * holds, through the extension registration (explorer click, embeds, and
+ * the Open ROM leaf command).
  */
 
 import {
@@ -13,9 +17,10 @@ import {
 	Plugin,
 	PluginSettingTab,
 	Setting,
+	TFile,
 } from "obsidian";
 import { createBackend } from "./backend.js";
-import { listRoms, romPath } from "./roms.js";
+import { listVaultRoms } from "./roms.js";
 import { RomLeafView, VIEW_TYPE_VOLVELLE_ROM } from "./view.js";
 
 /**
@@ -58,6 +63,10 @@ export default class VolvelleRuntimePlugin extends Plugin {
 			VIEW_TYPE_VOLVELLE_ROM,
 			(leaf) => new RomLeafView(leaf, this),
 		);
+		// The extension registration makes the ROM leaf view the opener for
+		// .rom files: an explorer click, a `![[calculator.rom]]` embed, and
+		// the command all end in the same view.
+		this.registerExtensions(["rom"], VIEW_TYPE_VOLVELLE_ROM);
 
 		this.addCommand({
 			id: "open-rom-leaf",
@@ -67,6 +76,21 @@ export default class VolvelleRuntimePlugin extends Plugin {
 				this.pickRom().catch(() => {});
 			},
 		});
+
+		this.registerEvent(
+			this.app.workspace.on("file-menu", (menu, file) => {
+				if (file instanceof TFile && file.extension === "rom") {
+					menu.addItem((item) => {
+						item
+							.setTitle("Open in ROM leaf")
+							.setIcon("cpu")
+							.onClick(() => {
+								this.openRomFile(file).catch(() => {});
+							});
+					});
+				}
+			}),
+		);
 
 		this.addSettingTab(new VolvelleRuntimeSettingTab(this.app, this));
 	}
@@ -87,7 +111,7 @@ export default class VolvelleRuntimePlugin extends Plugin {
 	}
 
 	/**
-	 * Vault-relative plugin directory (ROMs and vendored scripts ship
+	 * Vault-relative plugin directory (the vendored runtime scripts ship
 	 * there as plugin files).
 	 *
 	 * @returns {string}
@@ -97,15 +121,12 @@ export default class VolvelleRuntimePlugin extends Plugin {
 	}
 
 	/**
-	 * @param {string} id
+	 * @param {TFile} file
 	 * @returns {Promise<Uint8Array | null>}
 	 */
-	async readRom(id) {
+	async readRomFile(file) {
 		try {
-			const buffer = await this.app.vault.adapter.readBinary(
-				romPath(this.app.vault.configDir, this.manifest.id, id),
-			);
-			return new Uint8Array(buffer);
+			return new Uint8Array(await this.app.vault.readBinary(file));
 		} catch {
 			return null;
 		}
@@ -141,39 +162,35 @@ export default class VolvelleRuntimePlugin extends Plugin {
 	}
 
 	/**
-	 * Pick a vendored ROM and open it in a leaf.
+	 * Pick a ROM from the vault and open it in a leaf.
 	 *
 	 * @returns {Promise<void>}
 	 */
 	async pickRom() {
-		const roms = await listRoms(this.app.vault.adapter, this.pluginDir());
+		const roms = await listVaultRoms(this.app.vault);
 		if (roms.length === 0) {
-			new Notice("No ROMs vendored in the plugin directory");
+			new Notice("No .rom files in the vault");
 			return;
 		}
 		new RomSuggestModal(this.app, roms, (rom) => {
-			this.openLeaf(rom).catch(() => {});
+			this.openRomFile(rom.file).catch(() => {});
 		}).open();
 	}
 
 	/**
-	 * Open (or reveal) the single active ROM leaf. One leaf at a time: the
-	 * vendored runtime resolves console and screen element ids by
-	 * document lookup, so two live leaves would race for them.
+	 * Open a ROM file in the single active ROM leaf. One view at a time:
+	 * the vendored runtime resolves console and screen element ids by
+	 * document lookup, so two live views would race for them.
 	 *
-	 * @param {{ id: string }} rom
+	 * @param {TFile} file
 	 * @returns {Promise<void>}
 	 */
-	async openLeaf(rom) {
+	async openRomFile(file) {
 		const existing = this.app.workspace.getLeavesOfType(
 			VIEW_TYPE_VOLVELLE_ROM,
 		)[0];
 		const leaf = existing ?? this.app.workspace.getLeaf(true);
-		await leaf.setViewState({
-			type: VIEW_TYPE_VOLVELLE_ROM,
-			state: { rom: rom.id },
-			active: true,
-		});
+		await leaf.openFile(file);
 		this.app.workspace.revealLeaf(leaf);
 	}
 }
@@ -184,8 +201,8 @@ export default class VolvelleRuntimePlugin extends Plugin {
 class RomSuggestModal extends FuzzySuggestModal {
 	/**
 	 * @param {import('obsidian').App} app
-	 * @param {{ id: string, name: string }[]} roms
-	 * @param {(rom: { id: string }) => void} onPick
+	 * @param {{ file: TFile, name: string }[]} roms
+	 * @param {(rom: { file: TFile }) => void} onPick
 	 */
 	constructor(app, roms, onPick) {
 		super(app);
@@ -194,22 +211,22 @@ class RomSuggestModal extends FuzzySuggestModal {
 	}
 
 	/**
-	 * @returns {{ id: string, name: string }[]}
+	 * @returns {{ file: TFile, name: string }[]}
 	 */
 	getItems() {
 		return this.roms;
 	}
 
 	/**
-	 * @param {{ id: string, name: string }} rom
+	 * @param {{ file: TFile, name: string }} rom
 	 * @returns {string}
 	 */
 	getItemText(rom) {
-		return `${rom.name} (${rom.id})`;
+		return `${rom.name} (${rom.file.path})`;
 	}
 
 	/**
-	 * @param {{ id: string, name: string }} rom
+	 * @param {{ file: TFile, name: string }} rom
 	 * @param {unknown} _event
 	 * @returns {void}
 	 */
