@@ -644,7 +644,6 @@ await test("pickRom: reports honestly when the vault holds no ROMs", async () =>
 	const app = { vault, workspace };
 	const plugin = new bundle.default(app, { id: "uxn" });
 	await plugin.onload();
-	plugin.scriptsReady = Promise.resolve();
 	await plugin.pickRom();
 	assert.equal(notices.at(-1), "No .rom files in the vault");
 });
