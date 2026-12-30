@@ -40,7 +40,7 @@ test: node_modules/.install-stamp $(PLUG)/main.js
 	done
 
 lint:
-	$(BIOME) check --write $(PLUG)/src test
+	$(BIOME) check --write $(PLUG)/src test scripts
 
 UXN5 := vendor/volvelle-web/vendor/uxn5/src
 DEST := $(VAULT)/.obsidian/plugins/uxn
