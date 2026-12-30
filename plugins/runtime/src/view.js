@@ -78,6 +78,9 @@ export class RomLeafView extends FileView {
 	 * @returns {Promise<void>}
 	 */
 	async setState(state, result) {
+		console.debug(
+			`[volvelle-runtime] setState: file=${String(state?.file)} type=${state?.type ?? "n/a"}`,
+		);
 		const raw = state?.file;
 		if (typeof raw === "string") {
 			this.romPath = raw;
@@ -110,25 +113,39 @@ export class RomLeafView extends FileView {
 
 	async onOpen() {
 		this.resolveRomPath();
-		if (this.file) {
-			await this.boot();
-		} else {
-			this.contentEl.empty();
-			const note = document.createElement("p");
-			note.textContent = "No ROM attached.";
-			this.contentEl.appendChild(note);
+		// Extension opens, embeds, session restores, and openFile attach
+		// the file at different times, sometimes after onOpen. Watch
+		// briefly for the attachment before rendering the honest fallback.
+		for (let i = 0; i < 40; i++) {
+			this.resolveRomPath();
+			if (this.file) {
+				await this.boot();
+				return;
+			}
+			await new Promise((resolve) => window.setTimeout(resolve, 25));
 		}
+		this.contentEl.empty();
+		const note = document.createElement("p");
+		note.textContent = `No ROM attached.${this.romPath ? ` (${this.romPath})` : ""}`;
+		this.contentEl.appendChild(note);
+		console.debug(
+			`[volvelle-runtime] no ROM attached: file=${String(this.file)} romPath=${String(this.romPath)}`,
+		);
 	}
 
 	/**
 	 * The FileView file hook: fires when the view gains a file, including
 	 * the first open and a later file switch on the same leaf.
 	 *
-	 * @param {TFile} _file
+	 * @param {TFile} file
 	 * @returns {Promise<void>}
 	 */
-	async onLoadFile(_file) {
+	async onLoadFile(file) {
+		console.debug(
+			`[volvelle-runtime] onLoadFile: ${file?.path ?? String(file)}`,
+		);
 		this.romLabel = null;
+		this.file = file instanceof TFile ? file : this.file;
 		await this.boot();
 	}
 
@@ -147,6 +164,7 @@ export class RomLeafView extends FileView {
 			return; // already running this ROM (setState + onLoadFile ordering)
 		}
 		this.bootedFor = file.path;
+		console.debug(`[volvelle-runtime] boot: ${file.path}`);
 		const bytes = await this.plugin.readRomFile(file);
 		if (!bytes || bytes.length === 0) {
 			new Notice(`The ${file.name} ROM could not be loaded.`);
