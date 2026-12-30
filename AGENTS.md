@@ -17,6 +17,9 @@ Guidelines for coding agents working in this repository.
   - `docs/platform_web.md`: the vendored web runtime this plugin vendors (`platform/web/`), the single-ROM semantics (restart on halt, Alt+Esc host intercept, fixed hardware screen), and the runtime file list.
   - `docs/reader.md` §5.2: the provenance-ledger elision the ledger projection follows (not yet implemented here).
   - `docs/utility.md` §7.6: the working root and the File-device contract.
+  - `docs/launcher.md` §2.8: the `sys/plumb` message contract and the translation table (also `docs/reader.md` §10).
+  - `docs/app.md` §4.3: the `.snarf` clipboard bridge; `docs/app.md` §5.2: the `.theme` palette and precedence.
+  - `~/Projects/solaros-uxn/doc/uxn.md`: the sibling reference for the one-write-one-message plumb contract.
   - `SPEC.md` §10: the File-device semantic conformance the backends must pass.
 - Source is vanilla ES2022 JavaScript with inline JSDoc type annotations; type-checked with `tsc --checkJs`, bundled with esbuild. No TypeScript transpile step.
 - Vendoring rules:

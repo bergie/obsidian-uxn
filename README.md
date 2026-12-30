@@ -46,6 +46,16 @@ One setting names the working directory:
 
 The plugin vendors the [Volvelle web runtime](https://github.com/bergie/volvelle/blob/main/docs/platform_web.md) from the volvelle repository: the vendored uxn5 core, the Varvara devices, and the runner component. `vendor/volvelle-web/VENDOR.md` pins the source commits. The vendored files are never edited; local deltas live in one documented stub.
 
+## Host bridges
+
+The plugin acts as the host for the synthetic files a ROM writes:
+
+| File | Bridge |
+| --- | --- |
+| `sys/plumb` | One write is one message (`key: value` headers, optional body). `to: read` opens the path natively (anchor aware), `to: edit` opens the editor, `to: launcher` closes the leaf, and `queued:` toasts `[ QUEUED VIA SPOOL ]`. `cursor` and `return` drop. The message is consumed on dispatch |
+| `.snarf` | A ROM snarf write carries the text to the OS clipboard. Paste rides the Controller paste event into the ROM |
+| `.theme` | Generated from the Obsidian theme preference at boot when the working root carries none. A `.theme` you install wins. The ROM can still flip with Alt+I |
+
 ## Honest absence
 
 | Capability | State |
@@ -53,7 +63,7 @@ The plugin vendors the [Volvelle web runtime](https://github.com/bergie/volvelle
 | Console transport (`nc`) | Not fulfilled. Index ROMs make no `nc` requests, and `sys/ctl` reports the absent state |
 | Launcher and app switching | No launcher. A `launch` file write shows a notice |
 | Host graphs | A bundle without `graphs/host.json` runs standalone. Graph boot is not implemented yet |
-| Volvelle projections | No plumb translation and no provenance-ledger projection yet |
+| Volvelle projections | No provenance-ledger projection yet |
 
 One view runs at a time. The vendored runtime resolves element ids by document lookup, so an embed and a leaf would race for them.
 
