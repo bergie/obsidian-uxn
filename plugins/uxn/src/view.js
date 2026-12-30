@@ -51,6 +51,10 @@ export class RomLeafView extends FileView {
 		this.lastSnarf = null;
 		/** @type {boolean} */
 		this.closed = false;
+		/** @type {Promise<void> | null} */
+		this.bootPromise = null;
+		/** @type {Promise<void> | null} */
+		this.bootChain = null;
 	}
 
 	getViewType() {
@@ -123,10 +127,24 @@ export class RomLeafView extends FileView {
 		loading.className = "uxn-rom-loading";
 		this.contentEl.appendChild(loading);
 		this.resolveRomPath();
-		// Extension opens, embeds, session restores, and openFile attach
-		// the file at different times, sometimes long after onOpen. There
-		// is no expiry: "Loading ROM…" stays until a file attaches or the
-		// view closes, so a slow attach never flashes an absence note.
+		// Layout restore loads deferred views with a deadline, so onOpen
+		// must resolve promptly. The attach watch and the boot run
+		// detached: extension opens, embeds, session restores, and
+		// openFile attach the file at different times, sometimes long
+		// after onOpen, and "Loading ROM…" stays visible meanwhile.
+		this.bootPromise = this.bootCycle().catch((error) => {
+			console.error("[uxn] boot cycle failed", error);
+		});
+	}
+
+	/**
+	 * The attach watch and boot, detached from onOpen (see above). There
+	 * is no expiry: "Loading ROM…" stays until a file attaches or the
+	 * view closes, so a slow attach never flashes an absence note.
+	 *
+	 * @returns {Promise<void>}
+	 */
+	async bootCycle() {
 		while (!this.closed) {
 			this.resolveRomPath();
 			if (this.file) {
@@ -153,11 +171,25 @@ export class RomLeafView extends FileView {
 	}
 
 	/**
-	 * Boot (or re-boot) the vendored ROM for the attached file.
+	 * Boot (or re-boot) the vendored ROM for the attached file, serialized
+	 * behind any boot already in flight: the attach paths (the detached
+	 * watch, onLoadFile) can race, and two boots must never interleave on
+	 * one view.
 	 *
 	 * @returns {Promise<void>}
 	 */
-	async boot() {
+	boot() {
+		const next = (this.bootChain ?? Promise.resolve()).then(() =>
+			this.bootNow(),
+		);
+		this.bootChain = next.catch(() => {});
+		return next;
+	}
+
+	/**
+	 * @returns {Promise<void>}
+	 */
+	async bootNow() {
 		const file = this.file;
 		if (!(file instanceof TFile) || file.extension !== "rom") {
 			new Notice("The attached file is not a Uxn ROM");
@@ -472,6 +504,7 @@ export class RomLeafView extends FileView {
 
 	async onClose() {
 		this.closed = true;
+		await this.bootPromise?.catch(() => {});
 		if (this.flushTimer !== undefined) {
 			window.clearInterval(/** @type {any} */ (this.flushTimer));
 			this.flushTimer = undefined;

@@ -545,6 +545,7 @@ async function bootView(plugin, leaf, file) {
 	const view = /** @type {any} */ (plugin.pluginViewFactory(leaf));
 	view.file = file;
 	await view.onOpen();
+	await view.bootPromise;
 	return view;
 }
 
@@ -739,6 +740,7 @@ await test("leaf: a runtime boot failure renders the honest state", async () => 
 	view.file = calculator;
 	plugin.scriptsReady = Promise.reject(new Error("script load failed"));
 	await view.onOpen();
+	await view.bootPromise;
 	const text = view.contentEl.children
 		.map((/** @type {any} */ el) => el.textContent ?? "")
 		.join(" ");
