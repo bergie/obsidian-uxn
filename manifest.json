@@ -1,9 +1,9 @@
 {
-	"id": "volvelle-runtime",
-	"name": "Volvelle Runtime",
+	"id": "uxn",
+	"name": "Uxn",
 	"version": "0.1.0",
 	"minAppVersion": "1.7.2",
-	"description": "Run Volvelle ROMs in workspace leaves: the vendored Varvara runtime, the File-device contracts over the working root, and host-side plumb translation.",
+	"description": "Run Uxn and Varvara ROMs in workspace leaves and note embeds, with a File device over a working directory.",
 	"author": "bergie",
 	"authorUrl": "https://github.com/bergie",
 	"isDesktopOnly": false

@@ -1,7 +1,7 @@
 {
-	"name": "obsidian-volvelle-runtime",
+	"name": "obsidian-uxn",
 	"version": "0.1.0",
-	"description": "Volvelle ROM leaves for Obsidian: the vendored Varvara web runtime over vault and gateway working roots",
+	"description": "Run Uxn and Varvara ROMs in Obsidian: workspace leaves and note embeds over a working-directory File device",
 	"license": "EUPL-1.2",
 	"type": "module",
 	"main": "main.js",
@@ -9,7 +9,7 @@
 		"test": "make test",
 		"lint": "make lint",
 		"check": "make check",
-		"build": "make plugins/runtime/main.js",
+		"build": "make plugins/uxn/main.js",
 		"install:vault": "make install",
 		"version": "node scripts/sync-manifest-version.mjs && git add manifest.json"
 	},

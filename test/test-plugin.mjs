@@ -10,7 +10,7 @@ import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import Module, { createRequire } from "node:module";
 
 mkdirSync("test/tmp", { recursive: true });
-copyFileSync("plugins/runtime/main.js", "test/tmp/bundle-under-test.cjs");
+copyFileSync("plugins/uxn/main.js", "test/tmp/bundle-under-test.cjs");
 
 const notices = [];
 
@@ -440,7 +440,7 @@ if (typeof globalThis.window === "undefined") {
 }
 
 const bundle = /** @type {any} */ (
-	require("/Users/bergie/Projects/obsidian-volvelle-runtime/test/tmp/bundle-under-test.cjs")
+	require("../test/tmp/bundle-under-test.cjs")
 );
 
 // ---------------------------------------------------------------- fixture
@@ -468,9 +468,7 @@ function makeWorkspace(options = {}) {
 		leaves,
 		listeners,
 		getLeavesOfType: () =>
-			leaves.filter(
-				(leaf) => leaf.view?.getViewType?.() === "volvelle-rom-view",
-			),
+			leaves.filter((leaf) => leaf.view?.getViewType?.() === "uxn-rom-view"),
 		getLeaf: () => {
 			if (!leaves[0]) {
 				leaves.push(new MockLeaf({ vault, workspace }));
@@ -497,7 +495,7 @@ function makeWorkspace(options = {}) {
 async function makeLoadedPlugin() {
 	const { vault, workspace } = makeWorkspace();
 	const app = { vault, workspace };
-	const plugin = new bundle.default(app, { id: "volvelle-runtime" });
+	const plugin = new bundle.default(app, { id: "uxn" });
 	await plugin.onload();
 	// Script loading is browser glue; fake it as already settled AFTER
 	// onload, which initializes the field.
@@ -625,7 +623,7 @@ await test("pickRom: lists vault ROMs by metadata name", async () => {
 await test("pickRom: reports honestly when the vault holds no ROMs", async () => {
 	const { vault, workspace } = makeWorkspace({ roms: false });
 	const app = { vault, workspace };
-	const plugin = new bundle.default(app, { id: "volvelle-runtime" });
+	const plugin = new bundle.default(app, { id: "uxn" });
 	await plugin.onload();
 	plugin.scriptsReady = Promise.resolve();
 	await plugin.pickRom();
@@ -635,8 +633,8 @@ await test("pickRom: reports honestly when the vault holds no ROMs", async () =>
 await test("leaf: boots the vendored runner over the working-root snapshot", async () => {
 	const { plugin, leaf, calculator } = await makeLoadedPlugin();
 	const view = await bootView(plugin, leaf, calculator);
-	assert.equal(view.getViewType(), "volvelle-rom-view");
-	assert.equal(view.getDisplayText(), "Volvelle: Calculator");
+	assert.equal(view.getViewType(), "uxn-rom-view");
+	assert.equal(view.getDisplayText(), "Uxn: Calculator");
 	const runner = view.runner;
 	assert.ok(runner instanceof FakeRunner);
 	assert.equal(runner.runs.length, 1);

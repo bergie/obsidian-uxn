@@ -1,4 +1,4 @@
-# AGENTS.md — obsidian-volvelle-runtime
+# AGENTS.md — obsidian-uxn
 
 Guidelines for coding agents working in this repository.
 
@@ -10,9 +10,10 @@ Guidelines for coding agents working in this repository.
 
 ## Project
 
-- This repository holds the **Volvelle Runtime** Obsidian plugin (`volvelle-runtime`). It runs Volvelle ROMs in workspace leaves: one leaf runs one ROM, chromeless, over the File-device contracts of the working root. The plugin ships no ROMs; it opens whatever `.rom` files the vault holds, through the `rom` extension registration (explorer click, embed, and the Open ROM leaf command all end in the same FileView).
+- This repository holds the **Uxn** Obsidian plugin (`uxn`, repository `obsidian-uxn`). It runs Uxn and Varvara ROMs in workspace leaves and note embeds: one view runs one ROM, chromeless, with a File device over a working directory. The plugin ships no ROMs; it opens whatever `.rom` files the vault holds, through the `rom` extension registration (explorer click, embed, and the Open ROM command all end in the same FileView).
 - Normative sources, in the `volvelle` repository:
-  - `docs/platform_obsidian.md`: the ROM runtime plugin contract (ROM leaves, File-device backends, plumb translation, ledger projection), the storage topology, and the degradation ladder.
+  - `docs/platform_web.md` is the primary contract for the vendored runtime (single-ROM semantics, Alt+Esc host intercept, fixed hardware screen, runtime file list).
+  - `docs/platform_obsidian.md`: the Obsidian platform contract (projection hosts, ROM leaves, storage topology, degradation ladder). The Volvelle-specific layers it describes (plumb translation, ledger projection) are future work for a Volvelle projection plugin, not this repository.
   - `docs/platform_web.md`: the vendored web runtime this plugin vendors (`platform/web/`), the single-ROM semantics (restart on halt, Alt+Esc host intercept, fixed hardware screen), and the runtime file list.
   - `docs/reader.md` §5.2: the provenance-ledger elision the ledger projection follows (not yet implemented here).
   - `docs/utility.md` §7.6: the working root and the File-device contract.

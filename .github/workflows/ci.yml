@@ -29,13 +29,13 @@ jobs:
         run: make test
 
       - name: Build plugin bundle
-        run: make plugins/runtime/main.js
+        run: make plugins/uxn/main.js
 
       - name: Upload installable bundle
         uses: actions/upload-artifact@v4
         with:
-          name: volvelle-runtime-${{ github.sha }}
+          name: uxn-${{ github.sha }}
           path: |
-            plugins/runtime/main.js
+            plugins/uxn/main.js
             manifest.json
-            plugins/runtime/styles.css
+            plugins/uxn/styles.css

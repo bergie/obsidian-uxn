@@ -21,7 +21,7 @@ import {
 } from "obsidian";
 import { createBackend } from "./backend.js";
 import { listVaultRoms } from "./roms.js";
-import { RomLeafView, VIEW_TYPE_VOLVELLE_ROM } from "./view.js";
+import { RomLeafView, VIEW_TYPE_UXN_ROM } from "./view.js";
 
 /**
  * The vendored uxn5 core and devices load as classic scripts, exactly as
@@ -43,7 +43,7 @@ const VENDOR_SCRIPTS = [
 /**
  * Plugin settings.
  *
- * @typedef {Object} VolvelleRuntimeSettings
+ * @typedef {Object} UxnPluginSettings
  * @property {string} workingRoot - Absolute path (gateway mode) or
  *   vault-relative directory (vault mode). Empty means the vault root.
  */
@@ -51,22 +51,19 @@ const VENDOR_SCRIPTS = [
 /**
  * Main plugin class.
  */
-export default class VolvelleRuntimePlugin extends Plugin {
+export default class UxnPlugin extends Plugin {
 	async onload() {
-		/** @type {VolvelleRuntimeSettings} */
+		/** @type {UxnPluginSettings} */
 		this.settings = Object.assign({ workingRoot: "" }, await this.loadData());
 		this.backend = createBackend(this.app, this.settings);
 		/** @type {Promise<void> | null} */
 		this.scriptsReady = null;
 
-		this.registerView(
-			VIEW_TYPE_VOLVELLE_ROM,
-			(leaf) => new RomLeafView(leaf, this),
-		);
+		this.registerView(VIEW_TYPE_UXN_ROM, (leaf) => new RomLeafView(leaf, this));
 		// The extension registration makes the ROM leaf view the opener for
 		// .rom files: an explorer click, a `![[calculator.rom]]` embed, and
 		// the command all end in the same view.
-		this.registerExtensions(["rom"], VIEW_TYPE_VOLVELLE_ROM);
+		this.registerExtensions(["rom"], VIEW_TYPE_UXN_ROM);
 
 		this.addCommand({
 			id: "open-rom-leaf",
@@ -92,11 +89,11 @@ export default class VolvelleRuntimePlugin extends Plugin {
 			}),
 		);
 
-		this.addSettingTab(new VolvelleRuntimeSettingTab(this.app, this));
+		this.addSettingTab(new UxnSettingTab(this.app, this));
 	}
 
 	onunload() {
-		this.app.workspace.detachLeavesOfType(VIEW_TYPE_VOLVELLE_ROM);
+		this.app.workspace.detachLeavesOfType(VIEW_TYPE_UXN_ROM);
 	}
 
 	/**
@@ -186,9 +183,7 @@ export default class VolvelleRuntimePlugin extends Plugin {
 	 * @returns {Promise<void>}
 	 */
 	async openRomFile(file) {
-		const existing = this.app.workspace.getLeavesOfType(
-			VIEW_TYPE_VOLVELLE_ROM,
-		)[0];
+		const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_UXN_ROM)[0];
 		const leaf = existing ?? this.app.workspace.getLeaf(true);
 		await leaf.openFile(file);
 		this.app.workspace.revealLeaf(leaf);
@@ -238,10 +233,10 @@ class RomSuggestModal extends FuzzySuggestModal {
 /**
  * Settings tab.
  */
-class VolvelleRuntimeSettingTab extends PluginSettingTab {
+class UxnSettingTab extends PluginSettingTab {
 	/**
 	 * @param {import('obsidian').App} app
-	 * @param {VolvelleRuntimePlugin} plugin
+	 * @param {UxnPlugin} plugin
 	 */
 	constructor(app, plugin) {
 		super(app, plugin);

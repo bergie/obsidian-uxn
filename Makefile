@@ -1,8 +1,8 @@
-# obsidian-volvelle-runtime — POSIX make entry point
-# Layout: plugins/runtime/ (the plugin), vendor/volvelle-web/ (vendored
+# obsidian-uxn — POSIX make entry point
+# Layout: plugins/uxn/ (the plugin), vendor/volvelle-web/ (vendored
 # runtime, see its VENDOR.md). ROMs are not shipped: the plugin loads
 # whatever .rom files the vault holds.
-# Targets: plugins/runtime/main.js, check (tsc --checkJs), test, lint,
+# Targets: plugins/uxn/main.js, check (tsc --checkJs), test, lint,
 #          install (into an Obsidian vault), clean
 
 NODE ?= node
@@ -10,7 +10,7 @@ BIN := node_modules/.bin
 BIOME ?= $(BIN)/biome
 VAULT ?= $(HOME)/Vault
 
-PLUG := plugins/runtime
+PLUG := plugins/uxn
 UI := $(wildcard $(PLUG)/src/*.js)
 TESTS := $(wildcard test/test-*.mjs)
 
@@ -43,7 +43,7 @@ lint:
 	$(BIOME) check --write $(PLUG)/src test
 
 UXN5 := vendor/volvelle-web/vendor/uxn5/src
-DEST := $(VAULT)/.obsidian/plugins/volvelle-runtime
+DEST := $(VAULT)/.obsidian/plugins/uxn
 
 install: all
 	mkdir -p $(DEST)/vendor/uxn5/src/devices
@@ -52,7 +52,7 @@ install: all
 	# ship next to main.js under the same vendor layout.
 	cp $(UXN5)/uxn-wasm.js $(UXN5)/uxn.js $(DEST)/vendor/uxn5/src/
 	cp $(UXN5)/devices/system.js $(UXN5)/devices/console.js $(UXN5)/devices/screen.js $(UXN5)/devices/datetime.js $(UXN5)/devices/mouse.js $(DEST)/vendor/uxn5/src/devices/
-	@echo "installed volvelle-runtime into $(DEST)"
+	@echo "installed uxn into $(DEST)"
 
 clean:
 	rm -f $(PLUG)/main.js

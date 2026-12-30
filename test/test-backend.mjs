@@ -23,7 +23,7 @@ import { VolvelleFs } from "../vendor/volvelle-web/js/volvelle-fs.js";
 /** @type {any} */ (globalThis).require = createRequire(import.meta.url);
 
 const bundle = /** @type {any} */ (
-	await import("../plugins/runtime/src/backend.js")
+	await import("../plugins/uxn/src/backend.js")
 );
 
 let n = 0;

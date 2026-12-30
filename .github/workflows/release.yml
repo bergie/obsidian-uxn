@@ -47,13 +47,13 @@ jobs:
           make test
 
       - name: Build plugin bundle
-        run: make plugins/runtime/main.js
+        run: make plugins/uxn/main.js
 
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v1
         with:
           subject-path: |
-            plugins/runtime/main.js
+            plugins/uxn/main.js
             manifest.json
 
       - name: Update versions.json
@@ -86,6 +86,6 @@ jobs:
         with:
           tag: ${{ env.RELEASE_TAG }}
           commit: ${{ github.sha }}
-          artifacts: 'plugins/runtime/main.js,manifest.json,plugins/runtime/styles.css'
+          artifacts: 'plugins/uxn/main.js,manifest.json,plugins/uxn/styles.css'
           token: ${{ secrets.GITHUB_TOKEN }}
           allowUpdates: true

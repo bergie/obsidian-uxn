@@ -20,12 +20,12 @@ import {
 import "../../../vendor/volvelle-web/js/components/volvelle-runner.js";
 import { loadSnapshot, SnapshotFs } from "./backend.js";
 
-export const VIEW_TYPE_VOLVELLE_ROM = "volvelle-rom-view";
+export const VIEW_TYPE_UXN_ROM = "uxn-rom-view";
 
 export class RomLeafView extends FileView {
 	/**
 	 * @param {import('obsidian').WorkspaceLeaf} leaf
-	 * @param {VolvelleRuntimePluginApi} plugin
+	 * @param {UxnPluginApi} plugin
 	 */
 	constructor(leaf, plugin) {
 		super(leaf);
@@ -49,11 +49,11 @@ export class RomLeafView extends FileView {
 	}
 
 	getViewType() {
-		return VIEW_TYPE_VOLVELLE_ROM;
+		return VIEW_TYPE_UXN_ROM;
 	}
 
 	getDisplayText() {
-		return this.romLabel ? `Volvelle: ${this.romLabel}` : "Volvelle ROM";
+		return this.romLabel ? `Uxn: ${this.romLabel}` : "Volvelle ROM";
 	}
 
 	getIcon() {
@@ -79,7 +79,7 @@ export class RomLeafView extends FileView {
 	 */
 	async setState(state, result) {
 		console.debug(
-			`[volvelle-runtime] setState: file=${String(state?.file)} type=${state?.type ?? "n/a"}`,
+			`[uxn] setState: file=${String(state?.file)} type=${state?.type ?? "n/a"}`,
 		);
 		const raw = state?.file;
 		if (typeof raw === "string") {
@@ -115,7 +115,7 @@ export class RomLeafView extends FileView {
 		this.contentEl.empty();
 		const loading = document.createElement("p");
 		loading.textContent = "Loading ROM…";
-		loading.className = "volvelle-rom-loading";
+		loading.className = "uxn-rom-loading";
 		this.contentEl.appendChild(loading);
 		this.resolveRomPath();
 		// Extension opens, embeds, session restores, and openFile attach
@@ -132,9 +132,9 @@ export class RomLeafView extends FileView {
 		}
 		// Nothing attached within the settle window: honest absence.
 		loading.textContent = `No ROM attached.${this.romPath ? ` (${this.romPath})` : ""}`;
-		loading.className = "volvelle-rom-empty";
+		loading.className = "uxn-rom-empty";
 		console.debug(
-			`[volvelle-runtime] no ROM attached: file=${String(this.file)} romPath=${String(this.romPath)}`,
+			`[uxn] no ROM attached: file=${String(this.file)} romPath=${String(this.romPath)}`,
 		);
 	}
 
@@ -146,9 +146,7 @@ export class RomLeafView extends FileView {
 	 * @returns {Promise<void>}
 	 */
 	async onLoadFile(file) {
-		console.debug(
-			`[volvelle-runtime] onLoadFile: ${file?.path ?? String(file)}`,
-		);
+		console.debug(`[uxn] onLoadFile: ${file?.path ?? String(file)}`);
 		this.romLabel = null;
 		this.file = file instanceof TFile ? file : this.file;
 		await this.boot();
@@ -169,7 +167,7 @@ export class RomLeafView extends FileView {
 			return; // already running this ROM (setState + onLoadFile ordering)
 		}
 		this.bootedFor = file.path;
-		console.debug(`[volvelle-runtime] boot: ${file.path}`);
+		console.debug(`[uxn] boot: ${file.path}`);
 		const bytes = await this.plugin.readRomFile(file);
 		if (!bytes || bytes.length === 0) {
 			new Notice(`The ${file.name} ROM could not be loaded.`);
@@ -297,7 +295,7 @@ export class RomLeafView extends FileView {
 		try {
 			await this.boot();
 		} catch (error) {
-			console.error("[volvelle-runtime] boot failed", error);
+			console.error("[uxn] boot failed", error);
 			this.contentEl.empty();
 			const note = document.createElement("p");
 			note.textContent =
@@ -331,7 +329,7 @@ export class RomLeafView extends FileView {
 /**
  * The plugin surface the leaf view uses.
  *
- * @typedef {Object} VolvelleRuntimePluginApi
+ * @typedef {Object} UxnPluginApi
  * @property {(file: TFile) => Promise<Uint8Array | null>} readRomFile
  * @property {() => Promise<void>} ensureRuntimeScripts
  * @property {import('./backend.js').WorkingRootBackend} backend
