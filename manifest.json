@@ -1,0 +1,10 @@
+{
+	"id": "volvelle-runtime",
+	"name": "Volvelle Runtime",
+	"version": "0.1.0",
+	"minAppVersion": "1.7.2",
+	"description": "Run Volvelle ROMs in workspace leaves: the vendored Varvara runtime, the File-device contracts over the working root, and host-side plumb translation.",
+	"author": "bergie",
+	"authorUrl": "https://github.com/bergie",
+	"isDesktopOnly": false
+}
