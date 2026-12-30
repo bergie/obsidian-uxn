@@ -15,6 +15,12 @@ Vendored with `volvelle/platform/web/tools/vendor-runtime.mjs` (20 files).
   sources are type-checked with `tsc --checkJs`, and the sibling
   declarations keep the vendored JS out of the type-checked program. The
   `.js` files stay byte-identical with upstream.
+- The plugin build (`scripts/build.mjs`) bundles the uxn5 core and
+  devices instead of loading them as script tags: an esbuild onLoad
+  transform appends one `export` statement per vendored file at build
+  time, and `plugins/uxn/src/uxn-globals.js` pins the constructors on
+  globalThis where `volvelle-emu.js` resolves them. The files on disk
+  stay byte-identical; no code is injected at runtime.
 
 ## Local deltas in this copy
 

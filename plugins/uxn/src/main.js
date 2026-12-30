@@ -24,23 +24,6 @@ import { listVaultRoms } from "./roms.js";
 import { RomLeafView, VIEW_TYPE_UXN_ROM } from "./view.js";
 
 /**
- * The vendored uxn5 core and devices load as classic scripts, exactly as
- * the generated PWA loads them: they publish the `Uxn` / `UxnWASM` and
- * device constructor globals the vendored `volvelle-emu.js` resolves, and
- * the files stay byte-identical with upstream. The ESM glue (runner, emu,
- * file device, controller wrapper, fs) is bundled into main.js instead.
- */
-const VENDOR_SCRIPTS = [
-	"vendor/uxn5/src/uxn-wasm.js",
-	"vendor/uxn5/src/uxn.js",
-	"vendor/uxn5/src/devices/system.js",
-	"vendor/uxn5/src/devices/console.js",
-	"vendor/uxn5/src/devices/screen.js",
-	"vendor/uxn5/src/devices/datetime.js",
-	"vendor/uxn5/src/devices/mouse.js",
-];
-
-/**
  * Plugin settings.
  *
  * @typedef {Object} UxnPluginSettings
@@ -105,16 +88,6 @@ export default class UxnPlugin extends Plugin {
 
 	async saveSettings() {
 		await this.saveData(this.settings);
-	}
-
-	/**
-	 * Vault-relative plugin directory (the vendored runtime scripts ship
-	 * there as plugin files).
-	 *
-	 * @returns {string}
-	 */
-	pluginDir() {
-		return `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
 	}
 
 	/**

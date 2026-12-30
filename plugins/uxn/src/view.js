@@ -13,6 +13,8 @@
  */
 
 import { FileView, Notice, TFile } from "obsidian";
+// Pin the vendored uxn5 constructors on globalThis before any boot.
+import "./uxn-globals.js";
 import {
 	displayName,
 	parseMetadata,
@@ -215,7 +217,6 @@ export class RomLeafView extends FileView {
 		}
 		const meta = parseMetadata(bytes);
 		this.romLabel = displayName(meta) ?? file.basename;
-		await this.plugin.ensureRuntimeScripts();
 
 		if (!this.fs) {
 			this.fs = new SnapshotFs(this.plugin.backend);
@@ -236,6 +237,7 @@ export class RomLeafView extends FileView {
 			this.runner.remove();
 		}
 		this.runner = document.createElement("volvelle-runner");
+		this.runner.className = "uxn-runner";
 		// Single-ROM semantics (platform_web.md): halt or the Alt+Esc host
 		// intercept restarts the ROM. Closing the leaf is the host exit.
 		this.runner.addEventListener("exit", () => {
