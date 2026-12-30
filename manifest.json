@@ -1,7 +1,7 @@
 {
   "id": "uxn",
   "name": "Uxn",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minAppVersion": "1.7.2",
   "description": "Run Uxn and Varvara ROMs in workspace leaves and note embeds, with a File device over a working directory.",
   "author": "bergie",
