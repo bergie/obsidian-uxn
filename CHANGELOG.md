@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Added
 
 - Uxn plugin: runs `.rom` files from the vault in chromeless workspace leaves and note embeds over the vendored web runtime of `platform_web.md` (uxn5 core, `volvelle-runner`, File device). The plugin ships no ROMs.
